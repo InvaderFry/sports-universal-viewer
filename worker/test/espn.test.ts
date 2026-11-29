@@ -87,7 +87,7 @@ describe('parseEspnMatchup — two-week playoff round', () => {
   it('labels the round and selects by matchup period, not week', () => {
     expect(MatchupSchema.safeParse(m).success).toBe(true);
     expect(m).toMatchObject({ scoringPeriodId: 16, matchupPeriodId: 15, matchupWeeks: [15, 16], isPlayoff: true });
-    expect(m.roundLabel).toBe('Playoffs round 1, week 2 of 2');
+    expect(m.roundLabel).toBe('Semifinal, week 2 of 2');
   });
   it('carries week-1 points into a cumulative margin; starters are this week only', () => {
     expect(m.me.pointsThisWeek).toBe(51.8);
@@ -97,6 +97,33 @@ describe('parseEspnMatchup — two-week playoff round', () => {
     expect(m.me.starters).toHaveLength(7);
     // Projection = prior weeks + this week's remaining projection (computed, not ESPN's single-week number).
     expect(m.me.projected).toBeGreaterThan(151.8);
+  });
+});
+
+describe('playoff formats seen in the real leagues', () => {
+  // TGTechLeague: 4 teams, semifinal week 15, final over weeks 16+17 (variable length by round).
+  const settings = syntheticSettings();
+  settings.settings.scheduleSettings = {
+    ...settings.settings.scheduleSettings,
+    playoffMatchupPeriodLength: 0,
+    variablePlayoffMatchupPeriodLength: true,
+    playoffMatchupPeriodLengthByRound: { '1': 1, '2': 2 },
+    matchupPeriods: { ...Object.fromEntries(Array.from({ length: 14 }, (_, i) => [String(i + 1), [i + 1]])), '15': [15], '16': [16, 17] },
+  } as any;
+  const summary = summarizeLeagueSettings(settings);
+  it('reports per-round lengths instead of a misleading 0', () => {
+    expect(summary.playoff.matchupPeriodLength).toBeUndefined();
+    expect(summary.playoff.lengthByRound).toEqual({ '1': 1, '2': 2 });
+  });
+  it('labels semifinal and both weeks of a two-week final', () => {
+    const semi = parseEspnMatchup(syntheticLive(15, 15), summary, { myTeamId: '1', scoringPeriodId: 15, nfl });
+    expect(semi.roundLabel).toBe('Semifinal');
+    const f1 = parseEspnMatchup(syntheticLive(16, 16), summary, { myTeamId: '1', scoringPeriodId: 16, nfl });
+    expect(f1).toMatchObject({ matchupPeriodId: 16, matchupWeeks: [16, 17], roundLabel: 'Final, week 1 of 2', status: 'live' });
+    const f2 = parseEspnMatchup(syntheticLive(17, 16, { prior: { me: 90, opp: 80 } }), summary, { myTeamId: '1', scoringPeriodId: 17, nfl });
+    expect(f2.roundLabel).toBe('Final, week 2 of 2');
+    expect(f2.me.points).toBe(141.8);
+    expect(f2.margin).toBe(23.8);
   });
 });
 

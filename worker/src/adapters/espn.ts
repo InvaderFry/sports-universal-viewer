@@ -53,7 +53,10 @@ export interface EspnLeagueSummary {
   regularSeasonMatchupPeriods: number;
   playoff: {
     teamCount?: number;
+    /** Weeks per round when uniform; undefined when rounds differ (see lengthByRound). */
     matchupPeriodLength?: number;
+    /** ESPN's playoffMatchupPeriodLengthByRound, e.g. {"1":1,"2":2} (two-week final). */
+    lengthByRound?: Record<string, number>;
     firstMatchupPeriod: number;
     firstScoringPeriod?: number;
     rounds: { matchupPeriodId: number; scoringPeriods: number[] }[];
@@ -117,7 +120,10 @@ export function summarizeLeagueSettings(raw: any): EspnLeagueSummary {
     regularSeasonMatchupPeriods: regular,
     playoff: {
       teamCount: sched.playoffTeamCount,
-      matchupPeriodLength: sched.playoffMatchupPeriodLength,
+      matchupPeriodLength: sched.variablePlayoffMatchupPeriodLength ? undefined : sched.playoffMatchupPeriodLength,
+      ...(sched.playoffMatchupPeriodLengthByRound && Object.keys(sched.playoffMatchupPeriodLengthByRound).length
+        ? { lengthByRound: sched.playoffMatchupPeriodLengthByRound }
+        : {}),
       firstMatchupPeriod: regular + 1,
       firstScoringPeriod: rounds[0]?.scoringPeriods[0],
       rounds,
@@ -291,8 +297,13 @@ export function parseEspnMatchup(
   let roundLabel: string | undefined;
   if (isPlayoff) {
     const round = mp - summary.regularSeasonMatchupPeriods;
-    const tier = entry.playoffTierType && entry.playoffTierType !== 'WINNERS_BRACKET' && entry.playoffTierType !== 'NONE' ? 'Consolation' : 'Playoffs';
-    roundLabel = `${tier} round ${round}` + (matchupWeeks.length > 1 ? `, week ${weekIdx} of ${matchupWeeks.length}` : '');
+    const totalRounds = summary.playoff.rounds.length || round;
+    const fromEnd = totalRounds - round; // 0 = final
+    const consolation = entry.playoffTierType && entry.playoffTierType !== 'WINNERS_BRACKET' && entry.playoffTierType !== 'NONE';
+    const name = consolation
+      ? `Consolation round ${round}`
+      : (['Final', 'Semifinal', 'Quarterfinal'][fromEnd] ?? `Playoffs round ${round}`);
+    roundLabel = name + (matchupWeeks.length > 1 ? `, week ${weekIdx} of ${matchupWeeks.length}` : '');
   }
 
   const all = [...me.starters, ...(opponent?.starters ?? [])].filter((s) => s.player);
