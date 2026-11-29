@@ -82,7 +82,8 @@ export function backoffSeconds(failCount: number): number {
 
 export class SnapshotService {
   private last = new Map<string, LastGood | null>();
-  private retry: RetryState | undefined;
+  /** Backoff per week key: a failing past week must not delay (or reset) the live week. */
+  private retries = new Map<string, RetryState>();
   private inflight = new Map<string, Promise<void>>();
   private feeds = new Map<string, FeedEvent[]>();
 
@@ -102,15 +103,20 @@ export class SnapshotService {
     return this.last.get(key) ?? null;
   }
 
-  private async loadRetry(): Promise<RetryState> {
-    if (!this.retry) this.retry = (await this.deps.store.get<RetryState>('retry')) ?? { ...NO_RETRY };
-    return this.retry;
+  private async loadRetry(key: string): Promise<RetryState> {
+    if (!this.retries.has(key)) this.retries.set(key, (await this.deps.store.get<RetryState>(`retry:${key}`)) ?? { ...NO_RETRY });
+    return this.retries.get(key)!;
+  }
+
+  private async saveRetry(key: string, r: RetryState): Promise<void> {
+    this.retries.set(key, r);
+    await this.deps.store.put(`retry:${key}`, r);
   }
 
   /** Last-good snapshot without fetching (used after a front-end timeout). */
   async peek(req: CardRequest): Promise<CardResult> {
     const last = await this.loadLast(this.key(req.week));
-    const retry = await this.loadRetry();
+    const retry = await this.loadRetry(this.key(req.week));
     const feed = await this.loadFeed(this.key(req.week));
     return this.result(req, last, retry, null, false, feed, { stale: true, error: 'timeout' });
   }
@@ -125,7 +131,7 @@ export class SnapshotService {
       // NFL scoreboard down with no last-good: still try ESPN, just without game state.
     }
     const last = await this.loadLast(key);
-    const retry = await this.loadRetry();
+    const retry = await this.loadRetry(key);
     const feed = await this.loadFeed(key);
 
     if (req.simulate) return this.simulated(req, last, nfl, feed);
@@ -139,7 +145,7 @@ export class SnapshotService {
       this.inflight.set(key, p);
     }
     await p;
-    return this.result(req, this.last.get(key) ?? null, this.retry!, nfl, true, this.feeds.get(key) ?? []);
+    return this.result(req, this.last.get(key) ?? null, this.retries.get(key)!, nfl, true, this.feeds.get(key) ?? []);
   }
 
   private async refresh(req: CardRequest, key: string, nfl: NflState | null): Promise<void> {
@@ -155,27 +161,26 @@ export class SnapshotService {
       this.last.set(key, last);
       await this.deps.store.put(`last:${key}`, last);
       const events = diffSnapshots(prev?.matchup, matchup, { league: req.league, at: done, sinceMs: prev ? done - prev.fetchedAt : 0 });
-      if (events.length) {
-        const feed = appendFeed(await this.loadFeed(key), events);
+      const oldFeed = await this.loadFeed(key);
+      // The 'current' key spans weeks: at rollover, drop last week's plays even though no new events exist yet.
+      const periodChanged = oldFeed.length > 0 && oldFeed.some((e) => e.scoringPeriodId !== matchup.scoringPeriodId);
+      if (events.length || periodChanged) {
+        const feed = appendFeed(periodChanged ? oldFeed.filter((e) => e.scoringPeriodId === matchup.scoringPeriodId) : oldFeed, events);
         this.feeds.set(key, feed);
         await this.deps.store.put(`feed:${key}`, feed);
       }
-      if (this.retry?.failCount) {
-        this.retry = { ...NO_RETRY };
-        await this.deps.store.put('retry', this.retry);
-      }
+      if ((await this.loadRetry(key)).failCount) await this.saveRetry(key, { ...NO_RETRY });
     } catch (err: any) {
       const kind: Exclude<FetchError, null> = err instanceof AdapterError ? err.kind : 'upstream';
-      const failCount = (this.retry?.failCount ?? 0) + 1;
+      const failCount = (await this.loadRetry(key)).failCount + 1;
       const done = this.deps.now();
-      this.retry = {
+      await this.saveRetry(key, {
         failCount,
         nextRetryAt: done + backoffSeconds(failCount) * 1000,
         lastError: kind,
         lastErrorAt: new Date(done).toISOString(),
         detail: String(err?.message ?? err).slice(0, 200),
-      };
-      await this.deps.store.put('retry', this.retry);
+      });
     }
   }
 
@@ -221,12 +226,12 @@ export class SnapshotService {
       nextRetryAt: failing ? retry.nextRetryAt : null,
       nfl: nfl ? { week: nfl.week, anyLive: nfl.anyLive, nextKickoff: nfl.nextKickoff } : null,
       refreshed,
-      feed: feed.slice(0, FEED_PER_CARD),
+      feed: (last ? feed.filter((e) => e.scoringPeriodId === last.matchup.scoringPeriodId) : feed).slice(0, FEED_PER_CARD),
     };
   }
 
   async health() {
-    const retry = await this.loadRetry();
+    const retry = await this.loadRetry('current');
     const last = await this.loadLast('current');
     return {
       lastSuccessAt: last?.lastSuccessAt ?? null,

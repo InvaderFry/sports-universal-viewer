@@ -61,6 +61,8 @@ const r2 = (n: number) => Math.round(n * 100) / 100;
 
 export function buildRooting(cards: LeagueCard[]): Rooting {
   const byKey = new Map<string, RootingPlayer>();
+  /** When each player's game info was observed: leagues refresh independently, so the freshest wins. */
+  const gameAsOf = new Map<string, number>();
   const missing: string[] = [];
 
   for (const card of cards) {
@@ -69,6 +71,7 @@ export function buildRooting(cards: LeagueCard[]): Rooting {
       missing.push(card.leagueName);
       continue;
     }
+    const asOf = card.lastSuccessAt ? Date.parse(card.lastSuccessAt) : 0;
     const sides: [PlayerSlot[], 'me' | 'opp'][] = [[m.me.starters, 'me']];
     if (m.opponent) sides.push([m.opponent.starters, 'opp']);
     for (const [starters, side] of sides) {
@@ -93,6 +96,14 @@ export function buildRooting(cards: LeagueCard[]): Rooting {
             conflicted: false,
           };
           byKey.set(key, p);
+          gameAsOf.set(key, asOf);
+        } else if (asOf > (gameAsOf.get(key) ?? 0)) {
+          if (s.game) p.game = s.game;
+          else delete p.game;
+          p.state = s.game ? s.game.state : 'bye';
+          if (s.player.injuryStatus) p.injuryStatus = s.player.injuryStatus;
+          else delete p.injuryStatus;
+          gameAsOf.set(key, asOf);
         }
         const rem = remainingProjection(s);
         p.impacts.push({

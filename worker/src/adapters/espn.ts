@@ -440,7 +440,13 @@ export function makeEspnAdapter(
       }
       const summary = summarizeLeagueSettings(raw);
       const scoringPeriodId = week ?? summary.currentScoringPeriod;
-      if (nfl.week !== scoringPeriodId && opts.nflForWeek) nfl = await opts.nflForWeek(scoringPeriodId);
+      if (nfl.week !== scoringPeriodId && opts.nflForWeek) {
+        try {
+          nfl = await opts.nflForWeek(scoringPeriodId);
+        } catch {
+          // Scoreboard down: still load ESPN scores, just without game state.
+        }
+      }
       const mp = matchupPeriodFor(summary, scoringPeriodId);
       const myTeamId = resolveMyTeamId(summary, league.myTeamId, opts.swid);
       const live = await client.getLive(league, scoringPeriodId, mp, myTeamId, opts.timings);
