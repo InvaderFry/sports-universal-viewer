@@ -77,7 +77,7 @@ export function App() {
             >
               {weeks.map((w) => (
                 <option key={w} value={w === currentWeek ? '' : w}>
-                  Week {w}{w === currentWeek ? ' (now)' : ''}
+                  Week {w}
                 </option>
               ))}
             </select>

@@ -222,7 +222,9 @@ main.loading-week { opacity: 0.55; transition: opacity 0.2s; }
   .hide-sm { display: none; }
   .top { flex-wrap: nowrap; }
   .controls { flex-wrap: nowrap; gap: 6px; }
-  .sort select { max-width: 140px; }
+  .sort select { max-width: 112px; }
+  .week-select { max-width: 104px; font-size: 15px; }
+  .controls .btn { padding: 4px 7px; }
   .brand { font-size: 16px; white-space: nowrap; }
   select, .btn { min-height: 34px; padding: 4px 8px; }
   .margin { font-size: 26px; }
