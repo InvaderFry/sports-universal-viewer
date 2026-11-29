@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { fetchDashboard, LoginRequired, relogin } from './api';
-import { useHashRoute, useNow, useStoredState, useWakeLock } from './hooks';
+import { useHashRoute, useNow, useStoredState, useTheme, useWakeLock, type ThemeChoice } from './hooks';
 import { groupFeed } from '../../worker/src/feed';
 import { Overview, sortCards, type SortKey } from './views/Overview';
 import { MatchupView } from './views/Matchup';
@@ -13,11 +13,18 @@ const SIMULATE = new URLSearchParams(window.location.search).get('simulate') ?? 
 
 type View = 'overview' | 'detail' | 'rooting' | 'plays';
 
+const THEME_UI: Record<ThemeChoice, { icon: string; label: string }> = {
+  auto: { icon: '◐', label: 'Auto' },
+  light: { icon: '☼', label: 'Light' },
+  dark: { icon: '☾', label: 'Dark' },
+};
+
 export function App() {
   const now = useNow();
   const hash = useHashRoute();
   const [sort, setSort] = useStoredState<SortKey>('sort', 'margin');
   const wake = useWakeLock();
+  const [theme, cycleTheme] = useTheme();
   /** undefined = the current week (live); a number = a past week. */
   const [week, setWeek] = useState<number | undefined>(undefined);
   const [currentWeek, setCurrentWeek] = useState<number | null>(null);
@@ -57,6 +64,17 @@ export function App() {
   const shownWeek = week ?? q.data?.nflWeek ?? currentWeek;
   const weeks = currentWeek ? Array.from({ length: currentWeek }, (_, i) => currentWeek - i) : [];
 
+  const sortControl = (
+    <label className="sort">
+      <span className="muted">Sort</span>
+      <select value={sort} onChange={(e) => setSort(e.target.value as SortKey)} aria-label="Sort matchups">
+        <option value="margin">Closest now</option>
+        <option value="projected">Closest projected</option>
+        <option value="league">League order</option>
+      </select>
+    </label>
+  );
+
   const tab = (v: View, href: string, label: string) => (
     <a href={href} className={`tab ${view === v ? 'tab-on' : ''}`} aria-current={view === v ? 'page' : undefined}>
       {label}
@@ -86,22 +104,21 @@ export function App() {
           ) : null}
         </div>
         <div className="controls">
-          {view === 'overview' && (
-            <label className="sort">
-              <span className="muted hide-sm">Sort</span>
-              <select value={sort} onChange={(e) => setSort(e.target.value as SortKey)}>
-                <option value="margin">Closest now</option>
-                <option value="projected">Closest projected</option>
-                <option value="league">League order</option>
-              </select>
-            </label>
-          )}
           {wake.supported && (
             <button className={`btn ${wake.on ? 'btn-on' : ''}`} onClick={wake.toggle} aria-pressed={wake.on} title="Keep the screen on" aria-label="Keep the screen on">
-              <span aria-hidden="true">☀︎</span>
+              <span aria-hidden="true">☕︎</span>
               <span className="hide-sm"> {wake.on ? 'Screen stays on' : 'Keep screen on'}</span>
             </button>
           )}
+          <button
+            className="btn"
+            onClick={cycleTheme}
+            title={`Theme: ${THEME_UI[theme].label}${theme === 'auto' ? ' (follows your device)' : ''}. Tap to change.`}
+            aria-label={`Theme: ${THEME_UI[theme].label}. Tap to change.`}
+          >
+            <span aria-hidden="true">{THEME_UI[theme].icon}</span>
+            <span className="hide-sm"> {THEME_UI[theme].label}</span>
+          </button>
           <button className="btn" onClick={() => q.refetch()} disabled={q.isFetching} aria-label="Refresh now">
             {q.isFetching ? '…' : '↻'}
           </button>
@@ -113,8 +130,11 @@ export function App() {
           {tab('overview', '#', 'Matchups')}
           {tab('plays', '#/plays', 'Plays')}
           {tab('rooting', '#/rooting', 'Rooting')}
+          {view === 'overview' && <div className="tabs-end hide-sm">{sortControl}</div>}
         </nav>
       )}
+
+      {view === 'overview' && <div className="sort-row show-sm">{sortControl}</div>}
 
       {pastWeek && (
         <div className="banner banner-info">

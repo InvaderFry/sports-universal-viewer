@@ -108,3 +108,28 @@ export function useDelta(value: number | undefined, ms = 4000): { delta: number;
   }, [value, ms]);
   return d;
 }
+
+export type ThemeChoice = 'auto' | 'light' | 'dark';
+
+/**
+ * Light / dark / auto (follow the OS). Stored per device; index.html applies
+ * it before first paint. Also keeps the browser/status-bar color in sync.
+ */
+export function useTheme(): [ThemeChoice, () => void] {
+  const [theme, setTheme] = useStoredState<ThemeChoice>('theme', 'auto');
+  useEffect(() => {
+    const root = document.documentElement;
+    if (theme === 'auto') delete root.dataset.theme;
+    else root.dataset.theme = theme;
+    const sync = () => {
+      const bg = getComputedStyle(root).getPropertyValue('--bg').trim();
+      document.querySelector('meta[name="theme-color"]')?.setAttribute('content', bg || '#0e1116');
+    };
+    sync();
+    const mq = window.matchMedia?.('(prefers-color-scheme: dark)');
+    mq?.addEventListener?.('change', sync);
+    return () => mq?.removeEventListener?.('change', sync);
+  }, [theme]);
+  const next: Record<ThemeChoice, ThemeChoice> = { auto: 'light', light: 'dark', dark: 'auto' };
+  return [theme, () => setTheme(next[theme])];
+}

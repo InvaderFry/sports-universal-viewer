@@ -33,6 +33,23 @@
     color-scheme: dark;
   }
 }
+/* Explicit choice from the theme button (overrides the OS setting). */
+:root[data-theme='dark'] {
+  --bg: #0e1116;
+  --surface: #171b22;
+  --surface-2: #1f242d;
+  --text: #e8ebf0;
+  --muted: #9099a6;
+  --line: #2a303a;
+  --up: #3ccf7f;
+  --down: #ff6b5f;
+  --warn: #f0a640;
+  --bad: #ff6b5f;
+  --accent: #6d9bff;
+  --flash-up: rgba(60, 207, 127, 0.2);
+  --flash-down: rgba(255, 107, 95, 0.18);
+  color-scheme: dark;
+}
 
 * { box-sizing: border-box; }
 html, body { margin: 0; background: var(--bg); color: var(--text); }
@@ -64,6 +81,7 @@ select, .btn {
   min-height: 36px;
 }
 .btn { cursor: pointer; }
+.controls .btn > span[aria-hidden] { font-size: 17px; line-height: 1; }
 .btn:disabled { opacity: 0.45; cursor: default; }
 .btn-on { border-color: var(--accent); color: var(--accent); }
 
@@ -149,6 +167,10 @@ main.loading-week { opacity: 0.55; transition: opacity 0.2s; }
 
 /* Tabs */
 .tabs { display: flex; gap: 4px; margin: -4px 0 14px; border-bottom: 1px solid var(--line); }
+.tabs { align-items: center; }
+.tabs-end { margin-left: auto; padding-bottom: 4px; }
+.show-sm { display: none; }
+.sort-row { justify-content: flex-end; margin: -6px 0 10px; }
 .tab { padding: 8px 14px; color: var(--muted); text-decoration: none; font-weight: 600; border-bottom: 2px solid transparent; margin-bottom: -1px; }
 .tab-on { color: var(--text); border-bottom-color: var(--accent); }
 
@@ -219,10 +241,12 @@ main.loading-week { opacity: 0.55; transition: opacity 0.2s; }
 .bench summary { cursor: pointer; color: var(--muted); font-size: 13px; text-transform: uppercase; letter-spacing: 0.06em; margin-bottom: 6px; }
 
 @media (max-width: 560px) {
-  .hide-sm { display: none; }
+  .hide-sm { display: none !important; }
+  .show-sm { display: flex; }
   .top { flex-wrap: nowrap; }
   .controls { flex-wrap: nowrap; gap: 6px; }
-  .sort select { max-width: 112px; }
+  .sort select { min-height: 32px; font-size: 14px; }
+  .tab { padding: 8px 10px; }
   .week-select { max-width: 104px; font-size: 15px; }
   .controls .btn { padding: 4px 7px; }
   .brand { font-size: 16px; white-space: nowrap; }

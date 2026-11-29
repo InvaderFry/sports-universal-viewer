@@ -6,6 +6,13 @@
     <title>Fantasy Hub</title>
     <meta name="description" content="All my fantasy matchups, live." />
     <meta name="theme-color" content="#0e1116" />
+    <script>
+      // Apply the saved theme before first paint (no flash). "auto" = follow the OS.
+      try {
+        var t = localStorage.getItem('theme');
+        if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t;
+      } catch (e) {}
+    </script>
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
