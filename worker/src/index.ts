@@ -8,6 +8,7 @@ import { AuthError, getCurrentUser } from './auth';
 import { buildCtx, ConfigError, type Ctx } from './config';
 import type { Env } from './env';
 import { freshnessTtlSeconds, getNflState } from './nflState';
+import PAGE_HTML from '../public/index.html';
 
 type App = { Bindings: Env; Variables: { ctx: Ctx } };
 const app = new Hono<App>();
@@ -150,7 +151,8 @@ app.get('/api/health', async (c) => {
 
 app.all('/api/*', (c) => c.json({ error: 'not_found' }, 404));
 
-// Anything else: static assets (the Phase 0 page).
-app.all('*', (c) => c.env.ASSETS.fetch(c.req.raw));
+// The Phase 0 page (no private data; still behind Access at the edge).
+app.get('/', (c) => c.html(PAGE_HTML));
+app.all('*', (c) => c.text('Not found', 404));
 
 export default app;

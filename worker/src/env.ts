@@ -1,5 +1,5 @@
 export interface Env {
-  ASSETS: Fetcher;
+  ASSETS?: Fetcher;
   ENV?: string; // 'dev' only via .dev.vars
   ACCESS_TEAM?: string;
   ACCESS_AUD?: string;

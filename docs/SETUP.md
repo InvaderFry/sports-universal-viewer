@@ -23,6 +23,9 @@ pnpm deploy
 Note the URL it prints: `https://fantasy-hub.<your-subdomain>.workers.dev`.
 `preview_urls = false` in `wrangler.toml` means no second, unprotected preview hostname exists.
 
+Note: the Phase 0 page is bundled into the Worker (a wrangler Text rule) rather than served via `[assets]`,
+because asset uploads can't pass through a Claude Code cloud session's auth proxy. Phase 1 returns to `[assets]` deployed from CI.
+
 ## 3. Get your ESPN cookies
 
 On a desktop browser, logged in at espn.com: DevTools → Application → Cookies →
