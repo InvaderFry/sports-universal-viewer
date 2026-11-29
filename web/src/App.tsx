@@ -3,6 +3,7 @@ import { fetchDashboard, LoginRequired, relogin } from './api';
 import { useHashRoute, useNow, useStoredState, useWakeLock } from './hooks';
 import { Overview, sortCards, type SortKey } from './views/Overview';
 import { MatchupView } from './views/Matchup';
+import { RootingView } from './views/Rooting';
 
 // `?simulate=<leagueId>:<error|never|auth|hang>` forces failure states (Phase 1 exit test 4).
 const SIMULATE = new URLSearchParams(window.location.search).get('simulate') ?? undefined;
@@ -36,6 +37,7 @@ export function App() {
   const detailIdx = detailId ? ordered.findIndex((c) => c.leagueId === detailId) : -1;
   const open = (id: string) => (window.location.hash = `#/m/${encodeURIComponent(id)}`);
   const back = () => (window.location.hash = '');
+  const view: 'overview' | 'detail' | 'rooting' = hash === '#/rooting' ? 'rooting' : detailIdx >= 0 ? 'detail' : 'overview';
 
   return (
     <div className="app">
@@ -45,7 +47,7 @@ export function App() {
           {q.data?.nflWeek ? <span className="week">Week {q.data.nflWeek}</span> : null}
         </div>
         <div className="controls">
-          {detailIdx < 0 && (
+          {view === 'overview' && (
             <label className="sort">
               <span className="muted hide-sm">Sort</span>
               <select value={sort} onChange={(e) => setSort(e.target.value as SortKey)}>
@@ -67,6 +69,13 @@ export function App() {
         </div>
       </header>
 
+      {view !== 'detail' && (
+        <nav className="tabs" aria-label="Views">
+          <a href="#" className={`tab ${view === 'overview' ? 'tab-on' : ''}`} aria-current={view === 'overview' ? 'page' : undefined}>Matchups</a>
+          <a href="#/rooting" className={`tab ${view === 'rooting' ? 'tab-on' : ''}`} aria-current={view === 'rooting' ? 'page' : undefined}>Rooting</a>
+        </nav>
+      )}
+
       {SIMULATE && <div className="banner banner-warn">Test mode: simulating {SIMULATE}</div>}
       {q.data?.globalError === 'auth' && (
         <div className="banner banner-bad">ESPN login expired. Update the ESPN_S2 / ESPN_SWID secrets in Cloudflare.</div>
@@ -87,7 +96,9 @@ export function App() {
               <div key={i} className="card skeleton" />
             ))}
           </div>
-        ) : detailIdx >= 0 ? (
+        ) : view === 'rooting' ? (
+          <RootingView cards={cards} />
+        ) : view === 'detail' ? (
           <MatchupView
             card={ordered[detailIdx]}
             now={now}

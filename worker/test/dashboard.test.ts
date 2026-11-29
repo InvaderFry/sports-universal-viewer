@@ -78,3 +78,14 @@ describe('/api/dashboard', () => {
     expect(body.globalError).toBe('auth');
   });
 });
+
+describe('/api/rooting', () => {
+  it('returns players + counts and keeps working when a league hangs', async () => {
+    const res = await app.request('http://localhost:8787/api/rooting', {}, env({ '2': 'hang' }));
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as any;
+    expect(Array.isArray(body.players)).toBe(true);
+    expect(body.counts).toMatchObject({ forMe: expect.any(Number), against: expect.any(Number) });
+    expect(body.nextPollAt).toBeTruthy();
+  });
+});

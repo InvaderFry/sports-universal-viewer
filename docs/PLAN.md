@@ -287,10 +287,10 @@ No settings UI in v1. Configuration lives in the repo and in secrets.
   7. **Playoffs:** a replayed playoff fixture shows the correct matchup and margin. If any league uses two-week rounds, week 2 shows the cumulative score and the current week's starters.
 
 ### Phase 2 — Cross-league rooting view (first upgrade)
-- [ ] For every NFL player starting for me **or against me** in any league this week: the leagues where they help me and the leagues where they hurt me.
-- [ ] Show **per-league impact, not just counts**, because scoring differs by league (half vs. full PPR): e.g., "Gibbs: +14.2 for you in League A, −15.7 against you in League C, net −1.5 so far."
-- [ ] Sort by the most-swingy players still playing; filter to games in progress.
-- [ ] Player matching is easy for v1 (same provider, so ESPN player IDs line up). Cross-provider IDs come in Phase 3.
+- [x] For every NFL player starting for me **or against me** in any league this week: the leagues where they help me and the leagues where they hurt me.
+- [x] Show **per-league impact, not just counts**, because scoring differs by league (half vs. full PPR): e.g., "Gibbs: +14.2 for you in League A, −15.7 against you in League C, net −1.5 so far."
+- [x] Sort by the most-swingy players still playing; filter to games in progress. *(v3.1: "swing" = Σ |signed projected points still to come| across leagues; filters: to play / live / both sides / all; a player who helps in one league and hurts in another is flagged "both sides". Computed client-side from the dashboard via the shared pure `buildRooting()`, so there are no extra upstream calls; `/api/rooting` serves the same thing.)*
+- [x] Player matching is easy for v1 (same provider, so ESPN player IDs line up). Cross-provider IDs come in Phase 3.
 
 ### Phase 3 — More polish
 - Big-play feed (point deltas between snapshots, grouped by player, with per-league effect); historical weeks; score-change animations; sort options.

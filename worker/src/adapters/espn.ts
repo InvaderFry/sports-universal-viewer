@@ -7,6 +7,7 @@
 import { AdapterError } from './errors';
 import type { Adapter, LeagueConfig, Matchup, NflState, PlayerSlot, TeamSide } from './types';
 import { gamesByTeamId } from '../nflState';
+import { fractionRemaining } from '../gameClock';
 import { fetchJson, type FetchJsonResult } from '../http';
 
 export const ESPN_BASE = 'https://lm-api-reads.fantasy.espn.com/apis/v3/games/ffl';
@@ -158,15 +159,6 @@ function playerStat(player: any, week: number, source: 0 | 1): number | undefine
 }
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
-
-/** Fraction of an NFL game left, from period + clock. */
-function fractionRemaining(period?: number, clock?: string): number {
-  if (!period) return 1;
-  if (period > 4) return 0; // OT: treat as essentially done
-  const [m, s] = (clock ?? '15:00').split(':').map(Number);
-  const clockMin = Number.isFinite(m) ? m + (s || 0) / 60 : 15;
-  return Math.max(0, Math.min(1, ((4 - period) * 15 + (clock === 'Half' ? 0 : clockMin)) / 60));
-}
 
 function parseEntry(entry: any, week: number, games: ReturnType<typeof gamesByTeamId>): PlayerSlot & { _slotId: number } {
   const slotId = Number(entry.lineupSlotId);

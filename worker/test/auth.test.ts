@@ -58,7 +58,7 @@ describe('getCurrentUser', () => {
 
 describe('routes', () => {
   it('every /api route returns 401 without a valid JWT, with no-store', async () => {
-    for (const path of ['/api/health', '/api/leagues', '/api/matchup/espn/1', '/api/dashboard', '/api/phase0/settings', '/api/raw/espn/1', '/api/login', '/api/nope']) {
+    for (const path of ['/api/health', '/api/leagues', '/api/matchup/espn/1', '/api/dashboard', '/api/rooting', '/api/phase0/settings', '/api/raw/espn/1', '/api/login', '/api/nope']) {
       const res = await app.request(`https://x.workers.dev${path}`, {}, env);
       expect(res.status, path).toBe(401);
       expect(res.headers.get('cache-control')).toBe('no-store');

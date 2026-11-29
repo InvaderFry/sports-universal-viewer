@@ -9,6 +9,7 @@ import { AuthError, getCurrentUser } from './auth';
 import { buildCtx, ConfigError, type Ctx } from './config';
 import type { Env } from './env';
 import { computeNextPollAt, type CardResult, type Simulate } from './snapshot';
+import { buildRooting } from './rooting';
 
 type App = { Bindings: Env; Variables: { ctx: Ctx } };
 const app = new Hono<App>();
@@ -118,6 +119,19 @@ app.get('/api/dashboard', async (c) => {
     timings: Object.fromEntries(results.map((r) => [r.card.leagueId, { refreshed: r.refreshed, ...((r as any).timings ?? {}) }])),
   };
   return c.json(body);
+});
+
+/** Cross-league rooting view (plan Phase 2), from the same per-league snapshots. */
+app.get('/api/rooting', async (c) => {
+  const ctx = c.get('ctx');
+  const week = weekParam(c.req.query('week'));
+  const results = await Promise.all(ctx.leagues.map((l) => leagueCard(c.env, ctx, l, week)));
+  const now = Date.now();
+  return c.json({
+    generatedAt: new Date(now).toISOString(),
+    nextPollAt: new Date(computeNextPollAt(results, now)).toISOString(),
+    ...buildRooting(results.map((r) => r.card)),
+  });
 });
 
 app.get('/api/matchup/:provider/:leagueId', async (c) => {

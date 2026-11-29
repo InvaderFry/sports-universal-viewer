@@ -1,0 +1,100 @@
+import { useMemo } from 'react';
+import type { LeagueCard } from '../types';
+import { buildRooting, filterRooting, sortRooting, type RootingFilter, type RootingPlayer, type RootingSort } from '../../../worker/src/rooting';
+import { injuryTag, one } from '../format';
+import { useStoredState } from '../hooks';
+
+const signed = (n: number) => (Math.abs(n) < 0.005 ? '0.0' : `${n > 0 ? '+' : '−'}${one(n)}`);
+
+function gameLine(p: RootingPlayer): string {
+  const g = p.game;
+  if (!g) return 'Bye';
+  const vs = `${g.homeAway === 'home' ? 'vs' : '@'} ${g.opponent}`;
+  if (g.state === 'post') return `${vs} · Final`;
+  if (g.state === 'in') return `${vs} · ${g.clock === 'Half' ? 'Half' : `Q${g.period ?? '?'} ${g.clock ?? ''}`}`;
+  const d = new Date(g.kickoff);
+  return `${vs} · ${d.toLocaleDateString([], { weekday: 'short' })} ${d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`;
+}
+
+function Row({ p }: { p: RootingPlayer }) {
+  const live = p.state === 'in';
+  return (
+    <div className={`rt-row ${live ? 'rt-live' : ''} ${p.state === 'post' ? 'rt-done' : ''}`}>
+      <div className="rt-top">
+        <div className="rt-who">
+          <div className="rt-name">
+            {p.name}
+            {p.injuryStatus && <span className="inj" title={p.injuryStatus}>{injuryTag(p.injuryStatus)}</span>}
+            {p.conflicted && <span className="chip chip-warn" title="Helps you in one league, hurts you in another">both sides</span>}
+          </div>
+          <div className="pl-sub">
+            <span>{p.position} {p.nflTeam}</span>
+            <span className="pl-game">
+              {gameLine(p)}
+              {live && p.game?.possession && <span className="dot" aria-label="has the ball" />}
+              {live && p.game?.redZone && <span className="rz">RZ</span>}
+            </span>
+          </div>
+        </div>
+        <div className="rt-net">
+          <div className={`rt-net-val ${p.net > 0.005 ? 'up' : p.net < -0.005 ? 'down' : ''}`}>{signed(p.net)}</div>
+          <div className="pl-proj">{p.state === 'post' || p.state === 'bye' ? 'net, final' : `net · ${one(p.swing)} swing left`}</div>
+        </div>
+      </div>
+      <div className="rt-impacts">
+        {p.impacts.map((i) => (
+          <span key={i.leagueId} className={`impact ${i.side === 'me' ? 'impact-me' : 'impact-opp'}`} title={`${i.side === 'me' ? 'Starts for you' : 'Starts against you'} (${i.slot}). You're ${i.margin >= 0 ? 'up' : 'down'} ${one(i.margin)} in this matchup.`}>
+            <b>{signed(i.signed)}</b> {i.side === 'me' ? 'for you' : 'against you'} in {i.leagueName}
+            {i.scoringLabel && <span className="muted"> · {i.scoringLabel}</span>}
+          </span>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+export function RootingView({ cards }: { cards: LeagueCard[] }) {
+  const [filter, setFilter] = useStoredState<RootingFilter>('rooting-filter', 'remaining');
+  const [sort, setSort] = useStoredState<RootingSort>('rooting-sort', 'swing');
+  const rooting = useMemo(() => buildRooting(cards), [cards]);
+  const shown = useMemo(() => sortRooting(filterRooting(rooting.players, filter), sort), [rooting, filter, sort]);
+  const c = rooting.counts;
+  const filters: [RootingFilter, string][] = [
+    ['remaining', `To play ${c.playing + c.stillToPlay}`],
+    ['live', `Live ${c.playing}`],
+    ['conflicts', `Both sides ${c.conflicted}`],
+    ['all', `All ${rooting.players.length}`],
+  ];
+
+  return (
+    <div className="rooting">
+      <div className="rt-summary muted">
+        Rooting <b className="up">for {c.forMe}</b> and <b className="down">against {c.against}</b> players across {cards.length - rooting.missingLeagues.length} leagues.
+        {rooting.missingLeagues.length > 0 && <span className="fresh-warn"> Missing: {rooting.missingLeagues.join(', ')}.</span>}
+      </div>
+      <div className="rt-controls">
+        <div className="seg" role="tablist" aria-label="Filter players">
+          {filters.map(([k, label]) => (
+            <button key={k} role="tab" aria-selected={filter === k} className={`seg-btn ${filter === k ? 'seg-on' : ''}`} onClick={() => setFilter(k)}>
+              {label}
+            </button>
+          ))}
+        </div>
+        <select value={sort} onChange={(e) => setSort(e.target.value as RootingSort)} aria-label="Sort players">
+          <option value="swing">Most swing left</option>
+          <option value="net">Biggest net so far</option>
+          <option value="kickoff">Kickoff time</option>
+        </select>
+      </div>
+      {shown.length === 0 ? (
+        <p className="muted">{filter === 'live' ? 'No one you care about is playing right now.' : filter === 'conflicts' ? 'No player is on both sides this week.' : 'Nothing to show.'}</p>
+      ) : (
+        <div className="rt-list">
+          {shown.map((p) => (
+            <Row key={p.key} p={p} />
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
