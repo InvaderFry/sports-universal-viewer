@@ -1,0 +1,12 @@
+# Copy to .dev.vars (git-ignored) and fill in. Used by `wrangler dev` and the
+# recorder scripts. For the deployed Worker, set the same values with
+# `wrangler secret put <NAME>`.
+ENV=dev
+ESPN_S2=paste-espn_s2-cookie-here
+ESPN_SWID={XXXXXXXX-XXXX-XXXX-XXXX-XXXXXXXXXXXX}
+ALLOWED_EMAIL=you@example.com
+# One line of JSON. myTeamId may be "" at first; the Phase 0 report lists teams.
+LEAGUES_JSON=[{"provider":"espn","leagueId":"123456","season":2026,"myTeamId":"1","displayName":"League A","scoringLabel":"Half PPR","sortOrder":1}]
+# Only needed to test real JWT verification locally (dev bypass skips it on localhost):
+# ACCESS_TEAM=yourteam
+# ACCESS_AUD=your-aud-tag

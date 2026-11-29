@@ -1,6 +1,7 @@
 # Secrets and local state — never commit
 .dev.vars
 .dev.vars.*
+!.dev.vars.example
 .env
 .env.*
 .wrangler/
