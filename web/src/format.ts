@@ -53,3 +53,9 @@ export function gameText(s: PlayerSlot): string {
 export function statusLabel(m: Matchup): string {
   return m.status === 'final' ? 'Final' : m.status === 'live' ? 'Live' : 'Upcoming';
 }
+
+const INJURY: Record<string, string> = {
+  QUESTIONABLE: 'Q', DOUBTFUL: 'D', OUT: 'O', INJURY_RESERVE: 'IR', SUSPENSION: 'SUSP', DAY_TO_DAY: 'DTD', PROBABLE: 'P',
+};
+/** ESPN injury status → the usual short tag (Q, D, O, IR). */
+export const injuryTag = (s: string) => INJURY[s] ?? s.slice(0, 4);

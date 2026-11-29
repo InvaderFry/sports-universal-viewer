@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react';
 import type { LeagueCard, PlayerSlot } from '../types';
-import { ago, errorText, gameText, marginText, projText, pts } from '../format';
+import { ago, errorText, gameText, injuryTag, marginText, projText, pts } from '../format';
 
 function Player({ s, align }: { s: PlayerSlot | undefined; align: 'left' | 'right' }) {
   if (!s) return <div className={`pl pl-${align}`} />;
@@ -11,7 +11,7 @@ function Player({ s, align }: { s: PlayerSlot | undefined; align: 'left' | 'righ
       <div className="pl-main">
         <div className="pl-name">
           {s.player ? s.player.name : <span className="muted">Empty</span>}
-          {s.player?.injuryStatus && <span className="inj">{s.player.injuryStatus.replace('_', ' ').slice(0, 4)}</span>}
+          {s.player?.injuryStatus && <span className="inj" title={s.player.injuryStatus}>{injuryTag(s.player.injuryStatus)}</span>}
         </div>
         <div className="pl-sub">
           {s.player && <span>{s.player.position} {s.player.nflTeam}</span>}

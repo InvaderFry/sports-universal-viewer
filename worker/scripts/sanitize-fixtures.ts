@@ -40,29 +40,52 @@ for (const [idx, leagueId] of leagueIds.entries()) {
   const leagueDir = join(RAW_DIR, leagueId);
   const weeks = readdirSync(leagueDir).filter((d) => /^w\d+$/.test(d));
 
-  // Build the string replacement table from any settings.json for this league.
-  const strings = new Map<string, string>();
+  // Identifying strings, from any settings.json for this league. Only
+  // distinctive values (league name, team names, owner usernames) are matched
+  // outside their own records, and only as WHOLE values. Owners' first/last
+  // names are replaced inside members[] only: common names like "Williams"
+  // also appear in NFL player names, which are public and must stay intact.
+  const distinctive = new Map<string, string>();
+  const teamNo = new Map<number, number>();
   for (const w of weeks) {
     const p = join(leagueDir, w, 'settings.json');
     if (!existsSync(p)) continue;
     const s = JSON.parse(readFileSync(p, 'utf8'));
-    if (s.settings?.name) strings.set(String(s.settings.name), `League ${letter}`);
+    if (s.settings?.name) distinctive.set(String(s.settings.name), `League ${letter}`);
     for (const t of s.teams ?? []) {
-      const n = t.id;
-      if (t.name) strings.set(String(t.name), `Team ${n}`);
-      if (t.location) strings.set(String(t.location), `Team`);
-      if (t.nickname) strings.set(String(t.nickname), `${n}`);
-      if (t.abbrev) strings.set(String(t.abbrev), `T${n}`);
+      teamNo.set(t.id, t.id);
+      if (t.name) distinctive.set(String(t.name), `Team ${t.id}`);
+      if (t.location && t.nickname) distinctive.set(`${t.location} ${t.nickname}`, `Team ${t.id}`);
     }
-    for (const [i, m] of (s.members ?? []).entries()) {
-      for (const k of ['displayName', 'firstName', 'lastName']) if (m[k] && !strings.has(String(m[k]))) strings.set(String(m[k]), k === 'lastName' ? `${i + 1}` : `Owner ${i + 1}`);
-    }
+    for (const [i, m] of (s.members ?? []).entries()) if (m.displayName) distinctive.set(String(m.displayName), `Owner ${i + 1}`);
   }
-  // Longest first so "Big Team Name" is replaced before "Big".
-  const ordered = [...strings.entries()].filter(([k]) => k.length >= 2).sort((a, b) => b[0].length - a[0].length);
+
+  const memberIndex = new Map<string, number>();
+  const cleanTeam = (t: any) => ({
+    ...t,
+    ...(t.name !== undefined ? { name: `Team ${t.id}` } : {}),
+    ...(t.location !== undefined ? { location: 'Team' } : {}),
+    ...(t.nickname !== undefined ? { nickname: String(t.id) } : {}),
+    ...(t.abbrev !== undefined ? { abbrev: `T${t.id}` } : {}),
+  });
+  const cleanMember = (m: any, i: number) => {
+    const key = String(m.id ?? i);
+    if (!memberIndex.has(key)) memberIndex.set(key, memberIndex.size + 1);
+    const n = memberIndex.get(key)!;
+    return {
+      ...m,
+      ...(m.displayName !== undefined ? { displayName: `Owner ${n}` } : {}),
+      ...(m.firstName !== undefined ? { firstName: 'Owner' } : {}),
+      ...(m.lastName !== undefined ? { lastName: String(n) } : {}),
+    };
+  };
 
   const clean = (v: any, key?: string): any => {
-    if (Array.isArray(v)) return v.map((x) => clean(x));
+    if (Array.isArray(v)) {
+      if (key === 'teams') v = v.map((t) => (t && typeof t === 'object' ? cleanTeam(t) : t));
+      if (key === 'members') v = v.map((m: any, i: number) => (m && typeof m === 'object' ? cleanMember(m, i) : m));
+      return v.map((x: any) => clean(x));
+    }
     if (v && typeof v === 'object') {
       const out: any = {};
       for (const [k, x] of Object.entries(v)) if (!DROP_KEYS.has(k)) out[k] = clean(x, k);
@@ -70,10 +93,8 @@ for (const [idx, leagueId] of leagueIds.entries()) {
     }
     if (typeof v === 'number' && String(v) === leagueId) return fakeLeagueId;
     if (typeof v === 'string') {
-      if (strings.has(v)) return strings.get(v);
-      let s = v.replace(GUID, (g) => fakeGuid(g)).split(leagueId).join(String(fakeLeagueId));
-      for (const [real, fake] of ordered) if (real.length >= 4 && s.includes(real)) s = s.split(real).join(fake);
-      return s;
+      if (distinctive.has(v)) return distinctive.get(v);
+      return v.replace(GUID, (g) => fakeGuid(g)).split(leagueId).join(String(fakeLeagueId));
     }
     return v;
   };
