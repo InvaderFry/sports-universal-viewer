@@ -1,0 +1,33 @@
+name = "fantasy-hub"
+main = "src/index.ts"
+compatibility_date = "2026-11-01"
+compatibility_flags = ["nodejs_compat"]
+
+# Every hostname must be behind Cloudflare Access (see docs/SETUP.md).
+# workers.dev stays on but MUST be protected by the Access application.
+workers_dev = true
+# Preview URLs would be a second, unprotected hostname. Keep them off.
+preview_urls = false
+
+[assets]
+directory = "./public"
+# /api/* always goes through the Worker (JWT verification). The static shell
+# holds no private data and is still behind Access at the edge.
+run_worker_first = ["/api/*"]
+
+[observability]
+enabled = true
+
+[vars]
+ENV = "prod"
+
+# Secrets (set with `wrangler secret put <NAME>`; never in this file). They
+# survive deploys, so CI can deploy without knowing them. See docs/SETUP.md.
+#   ACCESS_TEAM    Zero Trust team name (https://<team>.cloudflareaccess.com)
+#   ACCESS_AUD     Access application AUD tag
+#   ALLOWED_EMAIL  the one email allowed in v1
+#   ESPN_S2        espn_s2 cookie value
+#   ESPN_SWID      SWID cookie value, including the curly braces
+#   LEAGUES_JSON   league config (see .dev.vars.example); kept out of git
+# If any of ACCESS_TEAM / ACCESS_AUD / ALLOWED_EMAIL is missing, /api/* fails
+# closed with 401.

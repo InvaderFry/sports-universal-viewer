@@ -1,0 +1,16 @@
+# Secrets and local state — never commit
+.dev.vars
+.dev.vars.*
+.env
+.env.*
+.wrangler/
+
+# Raw ESPN recordings contain real league/team/owner data. Only sanitized
+# copies in worker/test/fixtures/ are committed.
+fixtures-raw/
+
+node_modules/
+dist/
+coverage/
+*.log
+.DS_Store

@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fantasy Hub — Phase 0</title>
+<style>
+  :root { color-scheme: light dark; --bg:#fff; --fg:#111; --muted:#666; --line:#ddd; --up:#0a7a3b; --down:#b3261e; --warn:#a15c00; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#111; --fg:#eee; --muted:#999; --line:#333; --up:#4cc27a; --down:#ff6b5e; --warn:#f0a640; } }
+  body { margin:0; padding:16px; font:15px/1.4 system-ui, sans-serif; background:var(--bg); color:var(--fg); }
+  h1 { font-size:18px; margin:0 0 12px; }
+  .row { display:flex; gap:12px; flex-wrap:wrap; align-items:center; margin-bottom:12px; }
+  select, button { font:inherit; padding:4px 8px; }
+  .totals { display:grid; grid-template-columns:1fr auto 1fr; gap:8px; align-items:center; margin:12px 0; }
+  .team { font-weight:600; } .pts { font-size:28px; font-variant-numeric:tabular-nums; }
+  .right { text-align:right; }
+  .margin.up { color:var(--up); } .margin.down { color:var(--down); }
+  .muted { color:var(--muted); font-size:13px; }
+  .err { color:var(--down); } .warn { color:var(--warn); }
+  .cols { display:grid; grid-template-columns:1fr 1fr; gap:16px; }
+  @media (max-width:640px) { .cols { grid-template-columns:1fr; } }
+  table { width:100%; border-collapse:collapse; font-variant-numeric:tabular-nums; }
+  td { padding:3px 4px; border-bottom:1px solid var(--line); }
+  td.n { text-align:right; white-space:nowrap; }
+  .flash { animation: f 1.5s; } @keyframes f { from { background: #ffe58a88; } to { background: transparent; } }
+  pre { white-space:pre-wrap; font-size:12px; max-height:240px; overflow:auto; border:1px solid var(--line); padding:8px; }
+</style>
+</head>
+<body>
+<h1>Fantasy Hub — Phase 0 proof</h1>
+<div class="row">
+  <select id="league"></select>
+  <label>poll <select id="interval"><option value="server">server (nextPollAt)</option><option value="10">10 s</option><option value="30">30 s</option></select></label>
+  <button id="now">Refresh now</button>
+  <span id="status" class="muted"></span>
+</div>
+<div id="out"></div>
+<h2 style="font-size:15px">Change log (for latency vs. FantasyCast)</h2>
+<pre id="log"></pre>
+<script>
+const $ = (id) => document.getElementById(id);
+let timer, last = null, lastPlayers = new Map();
+const log = (msg) => { $('log').textContent = `${new Date().toLocaleTimeString()}  ${msg}\n` + $('log').textContent; };
+const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;' }[c]));
+
+async function api(path) {
+  const r = await fetch(path, { cache: 'no-store', credentials: 'same-origin' });
+  const body = await r.json().catch(() => ({ error: `HTTP ${r.status}` }));
+  if (!r.ok) throw Object.assign(new Error(body.detail || body.error), { body });
+  return body;
+}
+
+function gameText(s) {
+  const g = s.game; if (!g) return 'bye';
+  const at = g.homeAway === 'home' ? 'vs' : '@';
+  if (g.state === 'pre') return `${at} ${g.opponent} ${new Date(g.kickoff).toLocaleTimeString([], { weekday:'short', hour:'numeric', minute:'2-digit' })}`;
+  if (g.state === 'post') return `${at} ${g.opponent} final`;
+  return `${at} ${g.opponent} Q${g.period ?? '?'} ${g.clock ?? ''}${g.possession ? ' ●' : ''}${g.redZone ? ' RZ' : ''}`;
+}
+
+function sideTable(side, key) {
+  if (!side) return '<p class="muted">Bye week</p>';
+  const rows = side.starters.map((s) => {
+    const id = `${key}:${s.player?.providerPlayerId ?? s.slot}`;
+    const prev = lastPlayers.get(id); lastPlayers.set(id, s.points);
+    const changed = prev !== undefined && prev !== s.points;
+    if (changed) log(`${s.player?.name}: ${prev} → ${s.points} (${key})`);
+    return `<tr class="${changed ? 'flash' : ''}"><td>${esc(s.slot)}</td><td>${esc(s.player?.name ?? '— empty —')}${s.player?.injuryStatus ? ` <span class="warn">${esc(s.player.injuryStatus)}</span>` : ''}<div class="muted">${esc(s.player?.nflTeam ?? '')} ${esc(gameText(s))}</div></td><td class="n">${s.points.toFixed(2)}<div class="muted">${s.projected != null ? 'proj ' + s.projected.toFixed(1) : ''}</div></td></tr>`;
+  }).join('');
+  return `<h3 style="font-size:15px;margin:8px 0">${esc(side.name)} <span class="muted">${esc(side.owner ?? '')}</span></h3>
+    <div class="muted">${side.startersLeft} left · ${side.startersPlaying} playing · ${side.startersDone} done · this week ${side.pointsThisWeek.toFixed(2)}</div>
+    <table>${rows}</table>`;
+}
+
+function render(d) {
+  const m = d.matchup, me = m.me, op = m.opponent;
+  const mg = m.margin, pm = m.projectedMargin;
+  if (last && (last.me !== me.points || last.op !== op?.points)) log(`TOTAL ${last.me}–${last.op} → ${me.points}–${op?.points}`);
+  last = { me: me.points, op: op?.points };
+  $('out').innerHTML = `
+    <div class="muted">${esc(d.leagueName)} · ${esc(d.scoringLabel ?? '')} · week ${m.scoringPeriodId} · matchup period ${m.matchupPeriodId} (${m.matchupWeeks.join(', ')}) · ${m.status}${m.roundLabel ? ' · ' + esc(m.roundLabel) : ''}</div>
+    <div class="totals">
+      <div><div class="team">${esc(me.name)}</div><div class="pts">${me.points.toFixed(2)}</div><div class="muted">proj ${me.projected?.toFixed(1) ?? '–'}</div></div>
+      <div class="margin ${mg >= 0 ? 'up' : 'down'}" style="text-align:center"><b>${mg >= 0 ? 'Up' : 'Down'} ${Math.abs(mg).toFixed(1)}</b><div class="muted">${pm != null ? `Proj: ${pm >= 0 ? 'win' : 'lose'} by ${Math.abs(pm).toFixed(1)}` : ''}</div><div class="muted">${me.startersLeft} left vs. ${op?.startersLeft ?? 0} left</div></div>
+      <div class="right"><div class="team">${esc(op?.name ?? 'Bye')}</div><div class="pts">${op ? op.points.toFixed(2) : '–'}</div><div class="muted">proj ${op?.projected?.toFixed(1) ?? '–'}</div></div>
+    </div>
+    <div class="cols"><div>${sideTable(me, 'me')}</div><div>${sideTable(op, 'opp')}</div></div>
+    <p class="muted">fetched ${new Date(d.fetchedAt).toLocaleTimeString()} · ESPN live ${d.timings.live?.upstreamMs ?? '?'} ms · settings ${d.timings.settings?.cached ? 'cached' : (d.timings.settings?.upstreamMs ?? '?') + ' ms'} · schema ${d.schemaOk ? 'ok' : '<span class=err>MISMATCH</span>'}</p>`;
+}
+
+async function tick() {
+  clearTimeout(timer);
+  const id = $('league').value; if (!id) return;
+  let next = 30_000;
+  try {
+    $('status').textContent = 'loading…';
+    const d = await api(`/api/matchup/espn/${encodeURIComponent(id)}`);
+    render(d);
+    $('status').textContent = '';
+    next = $('interval').value === 'server' ? Math.max(15_000, Date.parse(d.nextPollAt) - Date.now()) : Number($('interval').value) * 1000;
+  } catch (e) {
+    $('status').innerHTML = `<span class="err">${esc(e.message)}</span>`;
+    log(`ERROR ${e.message}`);
+  }
+  if (!document.hidden) timer = setTimeout(tick, next);
+}
+
+document.addEventListener('visibilitychange', () => { if (!document.hidden) tick(); else clearTimeout(timer); });
+$('now').onclick = tick;
+$('league').onchange = () => { last = null; lastPlayers.clear(); tick(); };
+$('interval').onchange = tick;
+
+(async () => {
+  try {
+    const { leagues } = await api('/api/leagues');
+    $('league').innerHTML = leagues.map((l) => `<option value="${esc(l.leagueId)}">${esc(l.displayName)}</option>`).join('');
+    tick();
+  } catch (e) {
+    $('out').innerHTML = `<p class="err">${esc(e.message)}</p>`;
+  }
+})();
+</script>
+</body>
+</html>

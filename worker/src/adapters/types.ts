@@ -1,0 +1,148 @@
+// Common data model (plan §5). Every adapter returns these shapes; the zod
+// schemas are the contract tests run against.
+import { z } from 'zod';
+
+export const ProviderSchema = z.enum(['espn', 'sleeper', 'yahoo']);
+export type Provider = z.infer<typeof ProviderSchema>;
+
+export const FetchErrorSchema = z.enum(['auth', 'rate_limited', 'upstream', 'timeout', 'parse']).nullable();
+export type FetchError = z.infer<typeof FetchErrorSchema>;
+
+export const LeagueConfigSchema = z.object({
+  provider: ProviderSchema,
+  leagueId: z.string().min(1),
+  season: z.number().int(),
+  myTeamId: z.string(),
+  displayName: z.string(),
+  scoringLabel: z.string().optional(),
+  sortOrder: z.number(),
+});
+export type LeagueConfig = z.infer<typeof LeagueConfigSchema>;
+
+export const GameSchema = z.object({
+  nflGameId: z.string(),
+  state: z.enum(['pre', 'in', 'post']),
+  clock: z.string().optional(),
+  period: z.number().optional(),
+  opponent: z.string(),
+  homeAway: z.enum(['home', 'away']),
+  kickoff: z.string(),
+  possession: z.boolean().optional(),
+  redZone: z.boolean().optional(),
+});
+export type Game = z.infer<typeof GameSchema>;
+
+export const PlayerSlotSchema = z.object({
+  slot: z.string(),
+  player: z
+    .object({
+      providerPlayerId: z.string(),
+      name: z.string(),
+      position: z.string(),
+      nflTeam: z.string(),
+      injuryStatus: z.string().optional(),
+      crossIds: z.object({ espn: z.string().optional(), sleeper: z.string().optional(), yahoo: z.string().optional() }).optional(),
+    })
+    .nullable(),
+  points: z.number(),
+  projected: z.number().optional(),
+  game: GameSchema.optional(),
+});
+export type PlayerSlot = z.infer<typeof PlayerSlotSchema>;
+
+export const TeamSideSchema = z.object({
+  teamId: z.string(),
+  name: z.string(),
+  owner: z.string().optional(),
+  logoUrl: z.string().optional(),
+  points: z.number(),
+  pointsThisWeek: z.number(),
+  projected: z.number().optional(),
+  startersLeft: z.number().int(),
+  startersPlaying: z.number().int(),
+  startersDone: z.number().int(),
+  starters: z.array(PlayerSlotSchema),
+  bench: z.array(PlayerSlotSchema),
+});
+export type TeamSide = z.infer<typeof TeamSideSchema>;
+
+export const MatchupSchema = z.object({
+  scoringPeriodId: z.number().int(),
+  matchupPeriodId: z.number().int(),
+  matchupWeeks: z.array(z.number().int()).min(1),
+  isPlayoff: z.boolean(),
+  roundLabel: z.string().optional(),
+  me: TeamSideSchema,
+  opponent: TeamSideSchema.nullable(),
+  status: z.enum(['pre', 'live', 'final']),
+  margin: z.number(),
+  projectedMargin: z.number().optional(),
+});
+export type Matchup = z.infer<typeof MatchupSchema>;
+
+export const LeagueCardSchema = z.object({
+  provider: ProviderSchema,
+  leagueId: z.string(),
+  leagueName: z.string(),
+  scoringLabel: z.string().optional(),
+  matchup: MatchupSchema.nullable(),
+  lastSuccessAt: z.string().nullable(),
+  stale: z.boolean(),
+  error: FetchErrorSchema,
+  failCount: z.number().int(),
+  nextRetryAt: z.string().nullable(),
+});
+export type LeagueCard = z.infer<typeof LeagueCardSchema>;
+
+export const DashboardSchema = z.object({
+  nflWeek: z.number().int(),
+  generatedAt: z.string(),
+  nextPollAt: z.string(),
+  globalError: z.literal('auth').nullable().optional(),
+  leagues: z.array(LeagueCardSchema),
+});
+export type Dashboard = z.infer<typeof DashboardSchema>;
+
+// ---- NFL game state (from the public ESPN NFL scoreboard) ----
+
+export interface NflGame {
+  id: string;
+  state: 'pre' | 'in' | 'post';
+  kickoff: string; // ISO
+  clock?: string;
+  period?: number;
+  home: { teamId: string; abbr: string };
+  away: { teamId: string; abbr: string };
+  possessionTeamId?: string;
+  redZone?: boolean;
+}
+
+export interface NflState {
+  season: number;
+  seasonType: number; // 1 pre, 2 regular, 3 post
+  week: number;
+  fetchedAt: string;
+  games: NflGame[];
+  anyLive: boolean;
+  nextKickoff: string | null; // earliest 'pre' kickoff in the future
+}
+
+// ---- Adapter interface ----
+
+/** Thrown by adapters/clients; carries the plan's FetchError classification. */
+export class AdapterError extends Error {
+  constructor(
+    public readonly kind: Exclude<FetchError, null>,
+    message: string,
+    public readonly status?: number,
+  ) {
+    super(message);
+    this.name = 'AdapterError';
+  }
+}
+
+export interface Adapter {
+  provider: Provider;
+  getMatchup(league: LeagueConfig, week: number | undefined, creds: unknown, nfl: NflState): Promise<Matchup>;
+  listLeagues?(creds: unknown, season: number): Promise<LeagueConfig[]>;
+}

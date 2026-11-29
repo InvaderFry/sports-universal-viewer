@@ -1,0 +1,20 @@
+{
+  "name": "fantasy-hub",
+  "private": true,
+  "packageManager": "pnpm@10.28.0",
+  "scripts": {
+    "dev": "pnpm --filter worker dev",
+    "deploy": "pnpm --filter worker run deploy",
+    "test": "pnpm --filter worker test",
+    "typecheck": "pnpm --filter worker typecheck",
+    "record:espn": "pnpm --filter worker record:espn",
+    "sanitize:fixtures": "pnpm --filter worker sanitize:fixtures"
+  },
+  "pnpm": {
+    "onlyBuiltDependencies": [
+      "esbuild",
+      "workerd",
+      "sharp"
+    ]
+  }
+}

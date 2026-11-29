@@ -1,0 +1,115 @@
+import { describe, expect, it } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { WORKER_DIR } from '../scripts/lib';
+import { MatchupSchema } from '../src/adapters/types';
+import { matchupPeriodFor, parseEspnMatchup, resolveMyTeamId, summarizeLeagueSettings } from '../src/adapters/espn';
+import { parseScoreboard } from '../src/nflState';
+import { SWID, syntheticLive, syntheticSettings } from './synthetic';
+
+const nfl = parseScoreboard(
+  JSON.parse(readFileSync(join(WORKER_DIR, 'test/fixtures/nfl/2026-w12-live.json'), 'utf8')),
+  new Date('2026-11-29T20:10:00Z'),
+);
+
+describe('summarizeLeagueSettings', () => {
+  it('reads teams, owners, scoring and playoff format', () => {
+    const s = summarizeLeagueSettings(syntheticSettings({ twoWeekPlayoffs: true }));
+    expect(s.leagueName).toBe('Synthetic League');
+    expect(s.scoringLabel).toBe('Half PPR');
+    expect(s.teams.find((t) => t.teamId === '2')?.name).toBe('Beta Bots'); // location + nickname fallback
+    expect(s.teams.find((t) => t.teamId === '1')?.owner).toBe('me_owner');
+    expect(s.playoff).toMatchObject({ teamCount: 4, matchupPeriodLength: 2, firstMatchupPeriod: 15, firstScoringPeriod: 15 });
+    expect(s.playoff.rounds).toEqual([
+      { matchupPeriodId: 15, scoringPeriods: [15, 16] },
+      { matchupPeriodId: 16, scoringPeriods: [17] },
+    ]);
+  });
+  it('maps NFL weeks to matchup periods without assuming they are equal', () => {
+    const s = summarizeLeagueSettings(syntheticSettings({ twoWeekPlayoffs: true }));
+    expect(matchupPeriodFor(s, 12)).toBe(12);
+    expect(matchupPeriodFor(s, 16)).toBe(15);
+    expect(matchupPeriodFor(s, 17)).toBe(16);
+  });
+  it('falls back to SWID ↔ owner to find my team', () => {
+    const s = summarizeLeagueSettings(syntheticSettings());
+    expect(resolveMyTeamId(s, '', SWID.toLowerCase().replace(/[{}]/g, ''))).toBe('1');
+    expect(resolveMyTeamId(s, '3', SWID)).toBe('3');
+    expect(() => resolveMyTeamId(s, '', '{nope}')).toThrow();
+  });
+});
+
+describe('parseEspnMatchup — regular season, live', () => {
+  const summary = summarizeLeagueSettings(syntheticSettings());
+  const m = parseEspnMatchup(syntheticLive(12, 12), summary, { myTeamId: '1', scoringPeriodId: 12, nfl });
+
+  it('satisfies the common-model contract', () => {
+    expect(MatchupSchema.safeParse(m).success).toBe(true);
+  });
+  it('picks my matchup by matchupPeriodId and side', () => {
+    expect(m.matchupPeriodId).toBe(12);
+    expect(m.me.teamId).toBe('1');
+    expect(m.opponent?.teamId).toBe('2');
+    expect(m.isPlayoff).toBe(false);
+  });
+  it('uses ESPN-reported totals and margin', () => {
+    expect(m.me.points).toBe(51.8);
+    expect(m.opponent?.points).toBe(38);
+    expect(m.margin).toBe(13.8);
+    expect(m.me.projected).toBe(101.5); // ESPN's totalProjectedPointsLive in single-week matchups
+    expect(m.projectedMargin).toBe(0);
+  });
+  it('splits starters/bench and orders starters by lineup', () => {
+    expect(m.me.starters.map((s) => s.slot)).toEqual(['QB', 'RB', 'WR', 'TE', 'FLEX', 'DST', 'K']);
+    expect(m.me.bench.map((s) => s.slot)).toEqual(['BE', 'IR']);
+  });
+  it('counts starters left / playing / done from NFL game state', () => {
+    expect([m.me.startersLeft, m.me.startersPlaying, m.me.startersDone]).toEqual([2, 3, 2]);
+    expect([m.opponent!.startersLeft, m.opponent!.startersPlaying, m.opponent!.startersDone]).toEqual([2, 3, 2]);
+    expect(m.status).toBe('live');
+  });
+  it('attaches game info with possession and red zone', () => {
+    const qb = m.me.starters[0];
+    expect(qb.player).toMatchObject({ name: 'Me QB', position: 'QB', nflTeam: 'CIN' });
+    expect(qb.player?.injuryStatus).toBeUndefined(); // ACTIVE is dropped
+    expect(qb.game).toMatchObject({ state: 'in', opponent: 'NO', homeAway: 'home', period: 4, clock: '12:49', possession: true });
+    const flex = m.me.starters.find((s) => s.slot === 'FLEX')!;
+    expect(flex.game).toMatchObject({ opponent: 'NYJ', possession: true, redZone: true });
+    expect(flex.projected).toBe(10); // week projection, not the season one
+  });
+});
+
+describe('parseEspnMatchup — two-week playoff round', () => {
+  const summary = summarizeLeagueSettings(syntheticSettings({ twoWeekPlayoffs: true }));
+  const live = syntheticLive(16, 15, { prior: { me: 100, opp: 120 } });
+  const m = parseEspnMatchup(live, summary, { myTeamId: '1', scoringPeriodId: 16, nfl });
+
+  it('labels the round and selects by matchup period, not week', () => {
+    expect(MatchupSchema.safeParse(m).success).toBe(true);
+    expect(m).toMatchObject({ scoringPeriodId: 16, matchupPeriodId: 15, matchupWeeks: [15, 16], isPlayoff: true });
+    expect(m.roundLabel).toBe('Playoffs round 1, week 2 of 2');
+  });
+  it('carries week-1 points into a cumulative margin; starters are this week only', () => {
+    expect(m.me.pointsThisWeek).toBe(51.8);
+    expect(m.me.points).toBe(151.8);
+    expect(m.opponent?.points).toBe(158);
+    expect(m.margin).toBe(-6.2);
+    expect(m.me.starters).toHaveLength(7);
+    // Projection = prior weeks + this week's remaining projection (computed, not ESPN's single-week number).
+    expect(m.me.projected).toBeGreaterThan(151.8);
+  });
+});
+
+describe('parseEspnMatchup — bye / errors', () => {
+  const summary = summarizeLeagueSettings(syntheticSettings());
+  it('handles a bye (no opponent)', () => {
+    const m = parseEspnMatchup(syntheticLive(12, 12, { bye: true }), summary, { myTeamId: '1', scoringPeriodId: 12, nfl });
+    expect(m.opponent).toBeNull();
+    expect(m.margin).toBe(m.me.points);
+    expect(m.projectedMargin).toBeUndefined();
+  });
+  it('throws a parse error when my team is missing', () => {
+    expect(() => parseEspnMatchup(syntheticLive(), summary, { myTeamId: '9', scoringPeriodId: 12, nfl })).toThrowError(/no schedule entry/);
+    expect(() => parseEspnMatchup({}, summary, { myTeamId: '1', scoringPeriodId: 12, nfl })).toThrowError(/schedule/);
+  });
+});
