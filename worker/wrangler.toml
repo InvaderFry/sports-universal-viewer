@@ -1,5 +1,5 @@
 name = "fantasy-hub"
-main = "src/index.ts"
+main = "src/worker.ts"
 compatibility_date = "2026-11-01"
 compatibility_flags = ["nodejs_compat"]
 
@@ -12,13 +12,22 @@ preview_urls = false
 # anyway; this is a safety net).
 keep_vars = true
 
-# The Phase 0 page is bundled into the Worker as text (see src/index.ts), not
-# served via [assets]: the static-asset upload can't pass through the cloud
-# session's auth proxy. Phase 1 (PWA) moves back to [assets], deployed from CI.
-[[rules]]
-type = "Text"
-globs = ["**/*.html"]
-fallthrough = true
+# The web app is embedded into the Worker by scripts/gen-static.ts rather than
+# served via [assets]: asset uploads can't pass through the cloud session's
+# auth proxy. (CI could use [assets]; revisit if the app grows.)
+
+[[durable_objects.bindings]]
+name = "LEAGUE"
+class_name = "LeagueDO"
+
+[[durable_objects.bindings]]
+name = "NFL"
+class_name = "NflDO"
+
+# Workers Free requires SQLite-backed Durable Objects.
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["LeagueDO", "NflDO"]
 
 [observability]
 enabled = true

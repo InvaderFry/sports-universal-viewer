@@ -1,0 +1,90 @@
+import { useEffect, useRef, useState } from 'react';
+
+/** Re-render every `ms` (for "updated 12 s ago"). */
+export function useNow(ms = 1000): number {
+  const [now, setNow] = useState(Date.now());
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), ms);
+    return () => clearInterval(t);
+  }, [ms]);
+  return now;
+}
+
+/** Minimal hash router: "#/m/<leagueId>" → detail, anything else → overview. */
+export function useHashRoute(): string {
+  const [hash, setHash] = useState(window.location.hash);
+  useEffect(() => {
+    const on = () => setHash(window.location.hash);
+    window.addEventListener('hashchange', on);
+    return () => window.removeEventListener('hashchange', on);
+  }, []);
+  return hash;
+}
+
+/** Values that may be missing (private mode, blocked storage): always fall back. */
+export function useStoredState<T extends string>(key: string, initial: T): [T, (v: T) => void] {
+  const [v, setV] = useState<T>(() => {
+    try {
+      return (localStorage.getItem(key) as T) ?? initial;
+    } catch {
+      return initial;
+    }
+  });
+  const set = (nv: T) => {
+    setV(nv);
+    try {
+      localStorage.setItem(key, nv);
+    } catch {}
+  };
+  return [v, set];
+}
+
+/** Screen Wake Lock toggle; re-acquired when the app returns to the foreground. */
+export function useWakeLock(): { supported: boolean; on: boolean; toggle: () => void } {
+  const supported = typeof navigator !== 'undefined' && 'wakeLock' in navigator;
+  const [on, setOn] = useState(false);
+  const lock = useRef<WakeLockSentinel | null>(null);
+  useEffect(() => {
+    if (!on || !supported) return;
+    let cancelled = false;
+    const acquire = async () => {
+      try {
+        lock.current = await navigator.wakeLock.request('screen');
+      } catch {
+        if (!cancelled) setOn(false);
+      }
+    };
+    acquire();
+    const onVis = () => document.visibilityState === 'visible' && acquire();
+    document.addEventListener('visibilitychange', onVis);
+    return () => {
+      cancelled = true;
+      document.removeEventListener('visibilitychange', onVis);
+      lock.current?.release().catch(() => {});
+      lock.current = null;
+    };
+  }, [on, supported]);
+  return { supported, on, toggle: () => setOn((x) => !x) };
+}
+
+/**
+ * Returns 'me' | 'opp' | null for ~1.5 s after a score changes, so the card
+ * can flash green (my points went up) or red (opponent's did).
+ */
+export function useScoreFlash(me: number | undefined, opp: number | undefined): 'me' | 'opp' | null {
+  const prev = useRef<{ me?: number; opp?: number } | null>(null);
+  const [flash, setFlash] = useState<'me' | 'opp' | null>(null);
+  useEffect(() => {
+    const p = prev.current;
+    prev.current = { me, opp };
+    if (!p) return;
+    let f: 'me' | 'opp' | null = null;
+    if (me !== undefined && p.me !== undefined && me > p.me) f = 'me';
+    else if (opp !== undefined && p.opp !== undefined && opp > p.opp) f = 'opp';
+    if (!f) return;
+    setFlash(f);
+    const t = setTimeout(() => setFlash(null), 1600);
+    return () => clearTimeout(t);
+  }, [me, opp]);
+  return flash;
+}

@@ -1,0 +1,90 @@
+import type { LeagueCard } from '../types';
+import { ago, errorText, inSeconds, marginText, projText, pts, statusLabel } from '../format';
+import { useScoreFlash } from '../hooks';
+
+export type SortKey = 'margin' | 'projected' | 'league';
+
+export function sortCards(cards: LeagueCard[], key: SortKey): LeagueCard[] {
+  if (key === 'league') return cards;
+  const score = (c: LeagueCard) => {
+    const m = c.matchup;
+    if (!m) return Infinity;
+    const v = key === 'projected' ? m.projectedMargin ?? m.margin : m.margin;
+    return Math.abs(v) + (m.status === 'final' ? 10_000 : 0); // finished games sink
+  };
+  return [...cards].sort((a, b) => score(a) - score(b));
+}
+
+function Freshness({ card, now }: { card: LeagueCard; now: number }) {
+  const level = card.error ? 'bad' : card.stale ? 'warn' : 'ok';
+  const text = card.error
+    ? `${errorText(card.error)} · ${card.lastSuccessAt ? `data from ${ago(card.lastSuccessAt, now)}` : 'no data yet'}${card.nextRetryAt ? ` · retry in ${inSeconds(card.nextRetryAt, now)}` : ''}`
+    : `updated ${ago(card.lastSuccessAt, now)}`;
+  return <span className={`fresh fresh-${level}`}>{text}</span>;
+}
+
+export function MatchupCard({ card, now, onOpen }: { card: LeagueCard; now: number; onOpen: () => void }) {
+  const m = card.matchup;
+  const flash = useScoreFlash(m?.me.points, m?.opponent?.points);
+  const proj = m ? projText(m.projectedMargin) : null;
+  return (
+    <button className={`card ${flash ? `flash-${flash}` : ''}`} onClick={onOpen} disabled={!m} aria-label={`${card.leagueName} matchup details`}>
+      <div className="card-head">
+        <span className="league">{card.leagueName}</span>
+        {card.scoringLabel && <span className="chip">{card.scoringLabel}</span>}
+        {m?.roundLabel && <span className="chip chip-accent">{m.roundLabel}</span>}
+        {m && <span className={`status status-${m.status}`}>{statusLabel(m)}</span>}
+      </div>
+
+      {m ? (
+        <>
+          <div className={`margin ${m.margin > 0.005 ? 'up' : m.margin < -0.005 ? 'down' : ''}`}>{m.opponent ? marginText(m.margin) : 'Bye week'}</div>
+          {proj && <div className="proj">{proj}</div>}
+          <div className="teams">
+            <div className="side">
+              <div className="tname">{m.me.name}</div>
+              <div className="score">{pts(m.me.points)}</div>
+              <div className="left">
+                <b>{m.me.startersLeft}</b> left{m.me.startersPlaying ? ` · ${m.me.startersPlaying} playing` : ''}
+              </div>
+            </div>
+            <div className="vs">vs</div>
+            <div className="side right">
+              <div className="tname">{m.opponent?.name ?? '—'}</div>
+              <div className="score">{m.opponent ? pts(m.opponent.points) : '–'}</div>
+              {m.opponent && (
+                <div className="left">
+                  <b>{m.opponent.startersLeft}</b> left{m.opponent.startersPlaying ? ` · ${m.opponent.startersPlaying} playing` : ''}
+                </div>
+              )}
+            </div>
+          </div>
+          {m.matchupWeeks.length > 1 && (
+            <div className="carry muted">
+              This week {pts(m.me.pointsThisWeek)} – {pts(m.opponent?.pointsThisWeek)} · total includes earlier week{m.matchupWeeks.length > 2 ? 's' : ''}
+            </div>
+          )}
+        </>
+      ) : (
+        <div className="unavailable">
+          <div className="unavailable-title">{card.error === 'auth' ? 'ESPN login expired' : "Can't reach ESPN yet"}</div>
+          <div className="muted">Retrying in {inSeconds(card.nextRetryAt, now)}</div>
+        </div>
+      )}
+
+      <div className="card-foot">
+        <Freshness card={card} now={now} />
+      </div>
+    </button>
+  );
+}
+
+export function Overview({ cards, now, sort, onOpen }: { cards: LeagueCard[]; now: number; sort: SortKey; onOpen: (leagueId: string) => void }) {
+  return (
+    <div className="grid">
+      {sortCards(cards, sort).map((c) => (
+        <MatchupCard key={c.leagueId} card={c} now={now} onOpen={() => onOpen(c.leagueId)} />
+      ))}
+    </div>
+  );
+}

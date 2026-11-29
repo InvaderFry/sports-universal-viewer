@@ -1,42 +1,48 @@
 # Fantasy Hub
 
 All of my fantasy football matchups (ESPN first, then Sleeper and Yahoo) on one screen, with live scores.
-It runs on Cloudflare Workers Free, behind Cloudflare Access. The build plan is [docs/PLAN.md](docs/PLAN.md) (v3).
+It runs on Cloudflare Workers Free with Durable Objects, behind Cloudflare Access. The build plan is [docs/PLAN.md](docs/PLAN.md) (v3.1).
 
-**Status: Phase 0 (one-league proof).** The Worker, the ESPN adapter, the Access JWT check and a plain HTML page are built.
-Setup and the Phase 0 checklist are in [docs/SETUP.md](docs/SETUP.md).
+**Status: Phase 1 (personal v1).** The front Worker verifies the Access JWT. One Durable Object per league holds that league's snapshot, last-good result and backoff state. A React PWA shows the overview and the matchup detail. Setup is in [docs/SETUP.md](docs/SETUP.md).
 
 ```
 worker/
-  src/index.ts            Hono routes (/api/*), static page fallthrough
+  src/worker.ts           main entry: API + embedded web app + DO classes
+  src/index.ts            Hono API (/api/*): auth, fan-out to league DOs, nextPollAt
+  src/durableObjects.ts   LeagueDO (per league), NflDO (global)
+  src/snapshot.ts         freshness / last-good / backoff / coalescing (pure, tested)
   src/auth.ts             Access JWT verification (jose) + getCurrentUser
   src/config.ts           LEAGUES_JSON + ctx (scope, credsFor)
   src/nflState.ts         public NFL scoreboard → game state, kickoff-capped TTL
-  src/http.ts             fetch with timeout + error classification
-  src/adapters/types.ts   common model (zod)
-  src/adapters/espn.ts    ESPN adapter (pure parsers + client)
-  public/index.html       Phase 0 page
-  scripts/record-espn.ts  fixture recorder → fixtures-raw/ (git-ignored)
-  scripts/sanitize-fixtures.ts  → worker/test/fixtures/ (committed)
-  test/                   vitest: adapter, NFL state, auth, fixture-leak check
+  src/adapters/           common model (zod, tests only) + ESPN adapter
+  scripts/                fixture recorder/sanitizer, gen-static (embeds web/dist)
+  test/                   vitest
+web/
+  src/App.tsx             polling at server nextPollAt (TanStack Query), login, wake lock
+  src/views/Overview.tsx  matchup cards
+  src/views/Matchup.tsx   both lineups, swipe between matchups
 ```
 
 ## Commands
 
 | Command | What it does |
 |---|---|
-| `pnpm dev` | Runs the Worker locally (`wrangler dev`) on `http://localhost:8787`. |
-| `pnpm test` | Runs the unit tests and the fixture leak check. |
+| `pnpm build` | Builds the web app and embeds it into the Worker. |
+| `pnpm deploy` | Runs `pnpm build`, then `wrangler deploy`. |
+| `pnpm dev` | Runs the Worker locally (`wrangler dev`) on `http://localhost:8787`. Run `pnpm build` first. |
+| `pnpm dev:web` | Vite dev server with hot reload; `/api` is proxied to `pnpm dev`. |
+| `pnpm test` | Runs the unit and route tests and the fixture leak check. |
 | `pnpm typecheck` | Type-checks the Worker, tests and scripts. |
-| `pnpm deploy` | Deploys the Worker. |
 | `pnpm record:espn <leagueId\|all> [week] [--every s --count n]` | Records ESPN responses to `fixtures-raw/` (git-ignored). |
-| `pnpm sanitize:fixtures` | Anonymizes `fixtures-raw/` into `worker/test/fixtures/espn/`. |
+| `pnpm sanitize:fixtures` | Anonymizes them into `worker/test/fixtures/espn/`. |
 
 ## API (all behind Access + JWT verification)
 
 | Route | Purpose |
 |---|---|
-| `GET /api/leagues` | Configured leagues. |
-| `GET /api/matchup/espn/:leagueId?week=` | One matchup in the common model, plus upstream timings and `nextPollAt`. Add `&raw=1` for ESPN's JSON. |
-| `GET /api/phase0/settings` | Every league's playoff format, teams (with SWID match) and detected scoring. |
-| `GET /api/health` | Config presence, NFL state, freshness TTL. |
+| `GET /api/dashboard?week=` | One card per league (lineups included) plus `nextPollAt`. `&simulate=<leagueId>:<error\|never\|auth\|hang>` forces failure states for testing. |
+| `GET /api/matchup/:provider/:leagueId?week=` | One card. |
+| `GET /api/health` | Each league DO's state (last success, failCount, next retry, cache age) and NFL state. |
+| `GET /api/phase0/settings` | Every league's playoff format, teams and scoring. |
+| `GET /api/raw/espn/:leagueId` | ESPN's raw JSON (for checking the field mapping). |
+| `GET /api/login` | Re-runs the Access login (used when the session expires inside the PWA). |

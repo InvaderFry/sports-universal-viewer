@@ -1,21 +1,24 @@
-// Fantasy Hub Worker. Phase 0: one-league proof (plan §10).
-// Routes under /api/* always run here, behind JWT verification; static files in
-// /public are served by the assets binding.
+// Front Worker API (plan §7). Verifies the Access JWT, then fans out to one
+// Durable Object per league. It does no ESPN parsing itself, which keeps it
+// well inside the 10 ms CPU budget of Workers Free.
 import { Hono } from 'hono';
 import { AdapterError } from './adapters/errors';
-import type { NflState } from './adapters/types';
-import { EspnClient, makeEspnAdapter, matchupPeriodFor, resolveMyTeamId, type EspnFetchTimings } from './adapters/espn';
+import { EspnClient, matchupPeriodFor, resolveMyTeamId, summarizeLeagueSettings, type EspnFetchTimings } from './adapters/espn';
+import type { Dashboard, LeagueConfig } from './adapters/types';
 import { AuthError, getCurrentUser } from './auth';
 import { buildCtx, ConfigError, type Ctx } from './config';
 import type { Env } from './env';
-import { freshnessTtlSeconds, getNflState } from './nflState';
-import PAGE_HTML from '../public/index.html';
+import { computeNextPollAt, type CardResult, type Simulate } from './snapshot';
 
 type App = { Bindings: Env; Variables: { ctx: Ctx } };
 const app = new Hono<App>();
 
-const timeoutMs = (env: Env) => Number(env.UPSTREAM_TIMEOUT_MS ?? 6000);
-const cache = (): Cache | undefined => (globalThis as any).caches?.default;
+/** Per-league budget inside /api/dashboard. The DO's own upstream timeout is shorter. */
+export const LEAGUE_CALL_TIMEOUT_MS = 8000;
+const SIMULATE_KINDS: Simulate[] = ['error', 'never', 'auth', 'hang'];
+
+const upstreamTimeoutMs = (env: Env) => Number(env.UPSTREAM_TIMEOUT_MS ?? 6000);
+const leagueCallTimeoutMs = (env: Env) => Number(env.LEAGUE_CALL_TIMEOUT_MS ?? LEAGUE_CALL_TIMEOUT_MS);
 
 app.use('/api/*', async (c, next) => {
   // Private data: never cache in browsers, the service worker, or shared proxies.
@@ -29,128 +32,184 @@ app.onError((err, c) => {
   c.header('Cache-Control', 'no-store');
   if (err instanceof AuthError) return c.json({ error: 'unauthorized', detail: err.message }, 401);
   if (err instanceof ConfigError) return c.json({ error: 'config', detail: err.message }, 500);
-  if (err instanceof AdapterError) {
-    const status = err.kind === 'auth' ? 502 : err.kind === 'timeout' ? 504 : 502;
-    return c.json({ error: err.kind, detail: err.message, upstreamStatus: err.status ?? null }, status);
-  }
+  if (err instanceof AdapterError) return c.json({ error: err.kind, detail: err.message, upstreamStatus: err.status ?? null }, err.kind === 'timeout' ? 504 : 502);
   console.error('unhandled', err?.message);
   return c.json({ error: 'internal', detail: String(err?.message ?? err) }, 500);
 });
 
-function leagueOr404(ctx: Ctx, provider: string, leagueId: string) {
-  return ctx.leagues.find((l) => l.provider === provider && l.leagueId === leagueId);
+function leagueStub(env: Env, ctx: Ctx, league: LeagueConfig) {
+  return env.LEAGUE.get(env.LEAGUE.idFromName(`${ctx.scope}:${league.provider}:${league.leagueId}`));
 }
 
-/** NFL state for the week being shown (the default scoreboard may be a different week). */
-async function nflFor(week: number | undefined): Promise<NflState> {
-  const current = await getNflState({ cache: cache() });
-  if (!week || week === current.week) return current;
-  return getNflState({ week, seasonType: week > 18 ? 3 : 2, cache: cache() });
+function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const t = setTimeout(() => reject(new AdapterError('timeout', `league call exceeded ${ms} ms`)), ms);
+    p.then((v) => (clearTimeout(t), resolve(v)), (e) => (clearTimeout(t), reject(e)));
+  });
 }
+
+function placeholderCard(league: LeagueConfig, error: 'timeout' | 'upstream'): CardResult {
+  return {
+    card: {
+      provider: league.provider, leagueId: league.leagueId, leagueName: league.displayName,
+      ...(league.scoringLabel ? { scoringLabel: league.scoringLabel } : {}),
+      matchup: null, lastSuccessAt: null, stale: true, error, failCount: 1, nextRetryAt: new Date(Date.now() + 30_000).toISOString(),
+    },
+    freshUntil: null, nextRetryAt: Date.now() + 30_000, nfl: null, refreshed: false,
+  };
+}
+
+/**
+ * One league's card. Never throws: a hung or failing DO becomes a card with
+ * its last-good data (via peek) or matchup: null, so every configured league
+ * always gets a card (plan §3.3).
+ */
+async function leagueCard(env: Env, ctx: Ctx, league: LeagueConfig, week: number | undefined, simulate?: Simulate): Promise<CardResult> {
+  const stub = leagueStub(env, ctx, league);
+  const req = { league, ...(week ? { week } : {}), ...(simulate ? { simulate } : {}) };
+  try {
+    const creds = ctx.credsFor('espn');
+    const r = await withTimeout(stub.getCard({ ...req, creds, timeoutMs: upstreamTimeoutMs(env) }), leagueCallTimeoutMs(env));
+    return r as unknown as CardResult;
+  } catch (err) {
+    const kind = err instanceof AdapterError && err.kind === 'timeout' ? 'timeout' : 'upstream';
+    try {
+      const r = (await withTimeout(stub.peek(req), 1500)) as unknown as CardResult;
+      r.card.error = kind;
+      return r;
+    } catch {
+      return placeholderCard(league, kind);
+    }
+  }
+}
+
+function parseSimulate(q: string | undefined): Map<string, Simulate> {
+  const m = new Map<string, Simulate>();
+  for (const part of (q ?? '').split(',').filter(Boolean)) {
+    const [id, kind] = part.split(':');
+    if (id && SIMULATE_KINDS.includes(kind as Simulate)) m.set(id, kind as Simulate);
+  }
+  return m;
+}
+
+function weekParam(q: string | undefined): number | undefined {
+  const n = Number(q);
+  return Number.isInteger(n) && n >= 1 && n <= 25 ? n : undefined;
+}
+
+/**
+ * Everything the overview + detail views need, one card per configured league.
+ * `?simulate=<leagueId>:<error|never|auth|hang>,...` forces failure states for
+ * the Phase 1 isolation tests (nothing is persisted).
+ */
+app.get('/api/dashboard', async (c) => {
+  const ctx = c.get('ctx');
+  const week = weekParam(c.req.query('week'));
+  const sim = parseSimulate(c.req.query('simulate'));
+  const results = await Promise.all(ctx.leagues.map((l) => leagueCard(c.env, ctx, l, week, sim.get(l.leagueId))));
+  const now = Date.now();
+  const nflWeek = week ?? results.find((r) => r.nfl)?.nfl?.week ?? results.find((r) => r.card.matchup)?.card.matchup?.scoringPeriodId ?? 0;
+  const body: Dashboard & { timings: Record<string, unknown> } = {
+    nflWeek,
+    generatedAt: new Date(now).toISOString(),
+    nextPollAt: new Date(computeNextPollAt(results, now)).toISOString(),
+    globalError: results.some((r) => r.card.error === 'auth') ? 'auth' : null,
+    leagues: results.map((r) => r.card),
+    timings: Object.fromEntries(results.map((r) => [r.card.leagueId, { refreshed: r.refreshed, ...((r as any).timings ?? {}) }])),
+  };
+  return c.json(body);
+});
+
+app.get('/api/matchup/:provider/:leagueId', async (c) => {
+  const ctx = c.get('ctx');
+  const { provider, leagueId } = c.req.param();
+  const league = ctx.leagues.find((l) => l.provider === provider && l.leagueId === leagueId);
+  if (!league) return c.json({ error: 'not_found', detail: 'league not in LEAGUES_JSON' }, 404);
+  const r = await leagueCard(c.env, ctx, league, weekParam(c.req.query('week')));
+  const now = Date.now();
+  return c.json({ card: r.card, nextPollAt: new Date(computeNextPollAt([r], now)).toISOString(), generatedAt: new Date(now).toISOString() });
+});
 
 app.get('/api/leagues', (c) => {
   const ctx = c.get('ctx');
   return c.json({ leagues: ctx.leagues.map(({ provider, leagueId, displayName, scoringLabel, sortOrder, myTeamId }) => ({ provider, leagueId, displayName, scoringLabel, sortOrder, myTeamIdSet: Boolean(myTeamId) })) });
 });
 
-/**
- * One matchup. Phase 0: always fetched fresh (no snapshot cache yet) so the
- * latency check measures ESPN, not us. `?raw=1` returns ESPN's JSON verbatim
- * (owner-only, for checking the field mapping); add `&all=1` for every matchup
- * in the period instead of only mine.
- */
-app.get('/api/matchup/:provider/:leagueId', async (c) => {
-  const ctx = c.get('ctx');
-  const { provider, leagueId } = c.req.param();
-  const league = leagueOr404(ctx, provider, leagueId);
-  if (!league) return c.json({ error: 'not_found', detail: 'league not in LEAGUES_JSON' }, 404);
-  if (provider !== 'espn') return c.json({ error: 'unsupported_provider' }, 400);
-  const weekParam = c.req.query('week');
-  const week = weekParam ? Number(weekParam) : undefined;
-  const creds = ctx.credsFor('espn');
-  const client = new EspnClient(creds, { cache: cache(), scope: ctx.scope, timeoutMs: timeoutMs(c.env) });
-  const timings: EspnFetchTimings = {};
-
-  if (c.req.query('raw') === '1') {
-    const { summary } = await client.getSettings(league, timings);
-    const w = week ?? summary.currentScoringPeriod;
-    const teamId = c.req.query('all') === '1' ? undefined : resolveMyTeamId(summary, league.myTeamId, creds.swid);
-    const live = await client.getLive(league, w, matchupPeriodFor(summary, w), teamId, timings);
-    return c.json({ timings, scoringPeriodId: w, live: live.json });
-  }
-
-  const nfl = await nflFor(week);
-  const matchup = await makeEspnAdapter(client, creds.swid, timings).getMatchup(league, week, creds, nfl);
-  const ttl = freshnessTtlSeconds(nfl);
-  c.header('Server-Timing', [
-    timings.settings ? `espn-settings;dur=${timings.settings.upstreamMs};desc="${timings.settings.cached ? 'cached' : 'fetched'}"` : '',
-    timings.live ? `espn-live;dur=${timings.live.upstreamMs}` : '',
-  ].filter(Boolean).join(', '));
-  return c.json({
-    provider, leagueId, leagueName: league.displayName, scoringLabel: league.scoringLabel,
-    fetchedAt: new Date().toISOString(),
-    nextPollAt: new Date(Date.now() + (ttl + 1) * 1000).toISOString(),
-    timings,
-    matchup,
-  });
-});
-
-/** Phase 0: every league's settings → playoff format, teams (to pick myTeamId), scoring. */
-app.get('/api/phase0/settings', async (c) => {
-  const ctx = c.get('ctx');
-  const creds = ctx.credsFor('espn');
-  // Bypass the settings cache so this is a real measurement.
-  const client = new EspnClient(creds, { scope: ctx.scope, timeoutMs: timeoutMs(c.env) });
-  const results = await Promise.allSettled(
-    ctx.leagues.filter((l) => l.provider === 'espn').map(async (league) => {
-      const timings: EspnFetchTimings = {};
-      const { summary } = await client.getSettings(league, timings);
-      const swidNorm = creds.swid.replace(/[{}]/g, '').toLowerCase();
-      return {
-        configured: { leagueId: league.leagueId, displayName: league.displayName, myTeamId: league.myTeamId, scoringLabel: league.scoringLabel },
-        leagueName: summary.leagueName,
-        detectedScoring: summary.scoringLabel,
-        currentScoringPeriod: summary.currentScoringPeriod,
-        currentMatchupPeriod: summary.currentMatchupPeriod,
-        teamCount: summary.teams.length,
-        teams: summary.teams.map((t) => ({ teamId: t.teamId, name: t.name, owner: t.owner, isMineBySwid: t.ownerIds.some((o) => o.replace(/[{}]/g, '').toLowerCase() === swidNorm) })),
-        regularSeasonMatchupPeriods: summary.regularSeasonMatchupPeriods,
-        playoff: summary.playoff,
-        timings,
-      };
-    }),
-  );
-  return c.json({
-    leagues: results.map((r, i) => (r.status === 'fulfilled' ? r.value : { leagueId: ctx.leagues[i]?.leagueId, error: r.reason instanceof AdapterError ? r.reason.kind : 'internal', detail: String(r.reason?.message ?? r.reason) })),
-  });
-});
-
 app.get('/api/health', async (c) => {
   const ctx = c.get('ctx');
-  let nfl: Partial<NflState> & { error?: string } = {};
+  const leagues = await Promise.all(
+    ctx.leagues.map(async (l) => {
+      try {
+        return { leagueId: l.leagueId, displayName: l.displayName, ...((await withTimeout(leagueStub(c.env, ctx, l).health(), 3000)) as object) };
+      } catch (err: any) {
+        return { leagueId: l.leagueId, displayName: l.displayName, healthError: String(err?.message ?? err) };
+      }
+    }),
+  );
+  let nfl: unknown;
   try {
-    const s = await getNflState({ cache: cache() });
-    nfl = { season: s.season, seasonType: s.seasonType, week: s.week, anyLive: s.anyLive, nextKickoff: s.nextKickoff, fetchedAt: s.fetchedAt };
+    nfl = await withTimeout(c.env.NFL.get(c.env.NFL.idFromName('global')).health(), 3000);
   } catch (err: any) {
-    nfl = { error: err?.message };
+    nfl = { error: String(err?.message ?? err) };
   }
   return c.json({
     ok: true,
-    phase: 0,
+    phase: 1,
     user: ctx.userId,
-    leagues: ctx.leagues.length,
     secrets: { ESPN_S2: Boolean(c.env.ESPN_S2), ESPN_SWID: Boolean(c.env.ESPN_SWID), ALLOWED_EMAIL: Boolean(c.env.ALLOWED_EMAIL) },
-    upstreamTimeoutMs: timeoutMs(c.env),
+    upstreamTimeoutMs: upstreamTimeoutMs(c.env),
+    leagueCallTimeoutMs: leagueCallTimeoutMs(c.env),
+    leagues,
     nfl,
-    freshnessTtlS: nfl.error ? null : freshnessTtlSeconds(nfl as NflState),
-    cpuNote: 'CPU time is not observable in-Worker; use `pnpm --filter worker tail` (cpuTime field) or the dashboard metrics.',
+    cpuNote: 'CPU per invocation: Cloudflare dashboard → Workers → fantasy-hub → Metrics, or `wrangler tail` (cpuTime).',
   });
 });
 
-app.all('/api/*', (c) => c.json({ error: 'not_found' }, 404));
+/** Phase 0 diagnostics: every league's settings → playoff format, teams, scoring. */
+app.get('/api/phase0/settings', async (c) => {
+  const ctx = c.get('ctx');
+  const creds = ctx.credsFor('espn');
+  const client = new EspnClient(creds, { timeoutMs: upstreamTimeoutMs(c.env) });
+  const swidNorm = creds.swid.replace(/[{}]/g, '').toLowerCase();
+  const results = await Promise.allSettled(
+    ctx.leagues.filter((l) => l.provider === 'espn').map(async (league) => {
+      const timings: EspnFetchTimings = {};
+      const summary = summarizeLeagueSettings(await client.fetchSettings(league, timings));
+      return {
+        configured: { leagueId: league.leagueId, displayName: league.displayName, myTeamId: league.myTeamId },
+        leagueName: summary.leagueName, detectedScoring: summary.scoringLabel,
+        currentScoringPeriod: summary.currentScoringPeriod, currentMatchupPeriod: summary.currentMatchupPeriod,
+        teamCount: summary.teams.length,
+        teams: summary.teams.map((t) => ({ teamId: t.teamId, name: t.name, owner: t.owner, isMineBySwid: t.ownerIds.some((o) => o.replace(/[{}]/g, '').toLowerCase() === swidNorm) })),
+        regularSeasonMatchupPeriods: summary.regularSeasonMatchupPeriods, playoff: summary.playoff, timings,
+      };
+    }),
+  );
+  return c.json({ leagues: results.map((r, i) => (r.status === 'fulfilled' ? r.value : { leagueId: ctx.leagues[i]?.leagueId, error: r.reason instanceof AdapterError ? r.reason.kind : 'internal', detail: String(r.reason?.message ?? r.reason) })) });
+});
 
-// The Phase 0 page (no private data; still behind Access at the edge).
-app.get('/', (c) => c.html(PAGE_HTML));
-app.all('*', (c) => c.text('Not found', 404));
+/** ESPN's raw JSON for one league (owner-only; for checking the field mapping). `&all=1` = whole matchup period. */
+app.get('/api/raw/espn/:leagueId', async (c) => {
+  const ctx = c.get('ctx');
+  const league = ctx.leagues.find((l) => l.provider === 'espn' && l.leagueId === c.req.param('leagueId'));
+  if (!league) return c.json({ error: 'not_found' }, 404);
+  const creds = ctx.credsFor('espn');
+  const client = new EspnClient(creds, { timeoutMs: upstreamTimeoutMs(c.env) });
+  const timings: EspnFetchTimings = {};
+  const summary = summarizeLeagueSettings(await client.fetchSettings(league, timings));
+  const w = weekParam(c.req.query('week')) ?? summary.currentScoringPeriod;
+  const teamId = c.req.query('all') === '1' ? undefined : resolveMyTeamId(summary, league.myTeamId, creds.swid);
+  const live = await client.getLive(league, w, matchupPeriodFor(summary, w), teamId, timings);
+  return c.json({ timings, scoringPeriodId: w, live: live.json });
+});
+
+/**
+ * Goes through the network (the service worker never handles /api/*), so when
+ * the Access session has expired, navigating here triggers the Access login
+ * and then lands back on the app.
+ */
+app.get('/api/login', (c) => c.redirect('/', 302));
+
+app.all('/api/*', (c) => c.json({ error: 'not_found' }, 404));
 
 export default app;

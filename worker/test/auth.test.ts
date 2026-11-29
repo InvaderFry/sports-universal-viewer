@@ -20,7 +20,7 @@ const sign = (claims: Record<string, unknown>, opts: { key?: CryptoKey; exp?: st
     .setExpirationTime(opts.exp ?? '5m')
     .sign(opts.key ?? privateKey);
 
-const env: Env = { ASSETS: undefined as any, ENV: 'prod', ACCESS_TEAM: TEAM, ACCESS_AUD: AUD, ALLOWED_EMAIL: 'Me@Example.com', LEAGUES_JSON: '[]' };
+const env: Env = { LEAGUE: undefined as any, NFL: undefined as any, ENV: 'prod', ACCESS_TEAM: TEAM, ACCESS_AUD: AUD, ALLOWED_EMAIL: 'Me@Example.com', LEAGUES_JSON: '[]' };
 const req = (token?: string, url = 'https://fantasy-hub.example.workers.dev/api/health') =>
   new Request(url, { headers: token ? { 'Cf-Access-Jwt-Assertion': token } : {} });
 
@@ -58,7 +58,7 @@ describe('getCurrentUser', () => {
 
 describe('routes', () => {
   it('every /api route returns 401 without a valid JWT, with no-store', async () => {
-    for (const path of ['/api/health', '/api/leagues', '/api/matchup/espn/1', '/api/phase0/settings', '/api/nope']) {
+    for (const path of ['/api/health', '/api/leagues', '/api/matchup/espn/1', '/api/dashboard', '/api/phase0/settings', '/api/raw/espn/1', '/api/login', '/api/nope']) {
       const res = await app.request(`https://x.workers.dev${path}`, {}, env);
       expect(res.status, path).toBe(401);
       expect(res.headers.get('cache-control')).toBe('no-store');

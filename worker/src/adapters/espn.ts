@@ -364,41 +364,38 @@ export interface EspnFetchTimings {
   live?: { upstreamMs: number; bytes: number };
 }
 
+/** Only the settings fields the parser reads (a few KB; stored in the league's Durable Object). */
+export function slimSettings(raw: any): any {
+  return {
+    id: raw.id,
+    seasonId: raw.seasonId,
+    scoringPeriodId: raw.scoringPeriodId,
+    status: { currentMatchupPeriod: raw.status?.currentMatchupPeriod, latestScoringPeriod: raw.status?.latestScoringPeriod },
+    settings: {
+      name: raw.settings?.name,
+      scheduleSettings: raw.settings?.scheduleSettings,
+      scoringSettings: { scoringItems: (raw.settings?.scoringSettings?.scoringItems ?? []).filter((i: any) => i.statId === 53) },
+    },
+    teams: (raw.teams ?? []).map((t: any) => ({ id: t.id, name: t.name, location: t.location, nickname: t.nickname, abbrev: t.abbrev, owners: t.owners, primaryOwner: t.primaryOwner })),
+    members: (raw.members ?? []).map((m: any) => ({ id: m.id, displayName: m.displayName, firstName: m.firstName, lastName: m.lastName })),
+  };
+}
+
+/** HTTP only; no caching (the Cache API is unavailable behind Cloudflare Access). */
 export class EspnClient {
   constructor(
     private creds: EspnCreds,
-    private opts: { cache?: Cache; scope: string; timeoutMs?: number; settingsTtlS?: number } = { scope: 'anon' },
+    private opts: { timeoutMs?: number } = {},
   ) {}
 
   private get timeoutMs() {
     return this.opts.timeoutMs ?? 6000;
   }
 
-  /** Settings + teams, cached (scoped per user) for settingsTtlS (default 1 h). */
-  async getSettings(league: LeagueConfig, timings?: EspnFetchTimings): Promise<{ raw: any; summary: EspnLeagueSummary }> {
-    const key = new Request(`https://cache.internal/${this.opts.scope}/espn/${league.season}/${league.leagueId}/settings`);
-    const cache = this.opts.cache;
-    if (cache) {
-      const hit = await cache.match(key);
-      if (hit) {
-        const raw = await hit.json();
-        if (timings) timings.settings = { upstreamMs: 0, bytes: 0, cached: true };
-        return { raw, summary: summarizeLeagueSettings(raw) };
-      }
-    }
+  async fetchSettings(league: Pick<LeagueConfig, 'leagueId' | 'season'>, timings?: EspnFetchTimings): Promise<any> {
     const res = await fetchJson(settingsUrl(league), { headers: espnHeaders(this.creds), timeoutMs: this.timeoutMs });
     if (timings) timings.settings = { upstreamMs: res.upstreamMs, bytes: res.bytes, cached: false };
-    const summary = summarizeLeagueSettings(res.json);
-    if (cache) {
-      // Cache only the fields the parser needs (keeps re-parse CPU low).
-      const slim = { id: res.json.id, seasonId: res.json.seasonId, scoringPeriodId: res.json.scoringPeriodId, status: res.json.status,
-        settings: { name: res.json.settings?.name, scheduleSettings: res.json.settings?.scheduleSettings,
-          scoringSettings: { scoringItems: (res.json.settings?.scoringSettings?.scoringItems ?? []).filter((i: any) => i.statId === 53) } },
-        teams: (res.json.teams ?? []).map((t: any) => ({ id: t.id, name: t.name, location: t.location, nickname: t.nickname, abbrev: t.abbrev, owners: t.owners, primaryOwner: t.primaryOwner })),
-        members: (res.json.members ?? []).map((m: any) => ({ id: m.id, displayName: m.displayName, firstName: m.firstName, lastName: m.lastName })) };
-      await cache.put(key, new Response(JSON.stringify(slim), { headers: { 'cache-control': `max-age=${this.opts.settingsTtlS ?? 3600}` } }));
-    }
-    return { raw: res.json, summary };
+    return res.json;
   }
 
   async getLive(league: LeagueConfig, scoringPeriodId: number, matchupPeriodId: number, teamId?: string, timings?: EspnFetchTimings): Promise<FetchJsonResult> {
@@ -411,16 +408,50 @@ export class EspnClient {
   }
 }
 
-/** Adapter facade (plan §5 interface). */
-export function makeEspnAdapter(client: EspnClient, swid?: string, timings?: EspnFetchTimings): Adapter {
+export interface SettingsStore {
+  get(): Promise<{ raw: any; fetchedAt: number } | undefined>;
+  put(v: { raw: any; fetchedAt: number }): Promise<void>;
+}
+
+export const SETTINGS_TTL_MS = 60 * 60_000;
+
+/**
+ * Adapter facade (plan §5 interface). Settings (lineup slots, teams, matchup
+ * periods) are cached in `settingsStore` for an hour, refreshed sooner once the
+ * NFL week has moved past ESPN's current scoring period (weekly rollover).
+ */
+export function makeEspnAdapter(
+  client: EspnClient,
+  opts: {
+    swid?: string;
+    timings?: EspnFetchTimings;
+    settingsStore?: SettingsStore;
+    now?: () => number;
+    /** NFL state for a specific week, when ESPN's week differs from the default scoreboard's. */
+    nflForWeek?: (week: number) => Promise<NflState>;
+  } = {},
+): Adapter {
+  const now = opts.now ?? Date.now;
   return {
     provider: 'espn',
     async getMatchup(league, week, _creds, nfl) {
-      const { summary } = await client.getSettings(league, timings);
+      const t = now();
+      const cached = await opts.settingsStore?.get();
+      let raw = cached?.raw;
+      const age = cached ? t - cached.fetchedAt : Infinity;
+      const rolledOver = cached && nfl.week > Number(cached.raw?.scoringPeriodId ?? 0) && age > 5 * 60_000;
+      if (!cached || age > SETTINGS_TTL_MS || rolledOver) {
+        raw = slimSettings(await client.fetchSettings(league, opts.timings));
+        await opts.settingsStore?.put({ raw, fetchedAt: t });
+      } else if (opts.timings) {
+        opts.timings.settings = { upstreamMs: 0, bytes: 0, cached: true };
+      }
+      const summary = summarizeLeagueSettings(raw);
       const scoringPeriodId = week ?? summary.currentScoringPeriod;
+      if (nfl.week !== scoringPeriodId && opts.nflForWeek) nfl = await opts.nflForWeek(scoringPeriodId);
       const mp = matchupPeriodFor(summary, scoringPeriodId);
-      const myTeamId = resolveMyTeamId(summary, league.myTeamId, swid);
-      const live = await client.getLive(league, scoringPeriodId, mp, myTeamId, timings);
+      const myTeamId = resolveMyTeamId(summary, league.myTeamId, opts.swid);
+      const live = await client.getLive(league, scoringPeriodId, mp, myTeamId, opts.timings);
       return parseEspnMatchup(live.json, summary, { myTeamId, scoringPeriodId, nfl });
     },
   };

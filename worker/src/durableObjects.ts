@@ -1,0 +1,84 @@
+// Durable Objects (plan v3.1): one LeagueDO per (user scope, provider, league)
+// and one global NflDO. They hold the snapshot/last-good/backoff state, share
+// one upstream fetch across all devices, and do the parsing outside the front
+// Worker's 10 ms CPU budget. No timers or alarms, so an idle object can
+// hibernate and stops accruing duration.
+import { DurableObject } from 'cloudflare:workers';
+import { EspnClient, makeEspnAdapter, type EspnCreds, type EspnFetchTimings } from './adapters/espn';
+import type { LeagueConfig, NflState } from './adapters/types';
+import type { Env } from './env';
+import { fetchNflState } from './nflState';
+import { NflCache, SnapshotService, type CardRequest, type CardResult, type KvStore } from './snapshot';
+
+function kv(storage: DurableObjectStorage): KvStore {
+  return {
+    get: (k) => storage.get(k),
+    put: (k, v) => storage.put(k, v),
+  };
+}
+
+export interface LeagueCardRequest extends CardRequest {
+  creds: EspnCreds;
+  timeoutMs: number;
+}
+
+export class LeagueDO extends DurableObject<Env> {
+  private svc: SnapshotService;
+  private lastTimings: EspnFetchTimings = {};
+  private req: LeagueCardRequest | undefined;
+
+  constructor(ctx: DurableObjectState, env: Env) {
+    super(ctx, env);
+    const store = kv(ctx.storage);
+    const nfl = () => this.env.NFL.get(this.env.NFL.idFromName('global'));
+    this.svc = new SnapshotService({
+      store,
+      now: Date.now,
+      getNfl: (week) => nfl().state(week) as Promise<NflState>,
+      fetchMatchup: async (league: LeagueConfig, week, nflState) => {
+        const r = this.req!;
+        const timings: EspnFetchTimings = {};
+        this.lastTimings = timings;
+        const adapter = makeEspnAdapter(new EspnClient(r.creds, { timeoutMs: r.timeoutMs }), {
+          swid: r.creds.swid,
+          timings,
+          settingsStore: { get: () => store.get('settings'), put: (v) => store.put('settings', v) },
+          nflForWeek: (w) => nfl().state(w) as Promise<NflState>,
+        });
+        return adapter.getMatchup(league, week, r.creds, nflState);
+      },
+    });
+  }
+
+  async getCard(req: LeagueCardRequest): Promise<CardResult & { timings: EspnFetchTimings }> {
+    if (req.league.provider !== 'espn') throw new Error(`provider ${req.league.provider} not supported yet`);
+    this.req = req;
+    const res = await this.svc.getCard(req);
+    return { ...res, timings: res.refreshed ? this.lastTimings : {} };
+  }
+
+  async peek(req: CardRequest): Promise<CardResult> {
+    return this.svc.peek(req);
+  }
+
+  async health() {
+    return this.svc.health();
+  }
+}
+
+export class NflDO extends DurableObject<Env> {
+  private cache: NflCache;
+
+  constructor(ctx: DurableObjectState, env: Env) {
+    super(ctx, env);
+    this.cache = new NflCache({ store: kv(ctx.storage), now: Date.now, fetch: (week) => fetchNflState({ week }) });
+  }
+
+  async state(week?: number): Promise<NflState> {
+    return this.cache.get(week);
+  }
+
+  async health() {
+    return this.cache.health();
+  }
+}

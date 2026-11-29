@@ -1,0 +1,272 @@
+// Per-league snapshot service (plan §3.1–3.3). Runs inside the league's
+// Durable Object, but is plain TS with injected storage/clock/fetchers so it
+// can be unit-tested in Node.
+//
+//   fresh    (now < freshUntil)                 → return cached snapshot
+//   backoff  (now < retry.nextRetryAt)          → return last-good + error
+//   else     refresh (coalesced per key)        → success: write last-good, reset retry
+//                                               → failure: bump backoff, return last-good + error
+//
+// Freshness and retention are separate: freshUntil is fetchedAt + the
+// kickoff-capped TTL at fetch time; last-good is kept until replaced.
+import { AdapterError } from './adapters/errors';
+import type { FetchError, LeagueCard, LeagueConfig, Matchup, NflState } from './adapters/types';
+import { freshnessTtlSeconds } from './nflState';
+
+export const BACKOFF_S = [30, 60, 120, 300];
+
+export interface KvStore {
+  get<T>(key: string): Promise<T | undefined>;
+  put<T>(key: string, value: T): Promise<void>;
+}
+
+export interface LastGood {
+  matchup: Matchup;
+  lastSuccessAt: string;
+  fetchedAt: number;
+  freshUntil: number;
+}
+
+export interface RetryState {
+  failCount: number;
+  nextRetryAt: number | null;
+  lastError: Exclude<FetchError, null> | null;
+  lastErrorAt: string | null;
+  detail?: string;
+}
+
+/** Test hooks for the Phase 1 isolation checks (never persisted). */
+export type Simulate = 'error' | 'never' | 'auth' | 'hang';
+
+export interface CardRequest {
+  league: LeagueConfig;
+  week?: number;
+  simulate?: Simulate;
+}
+
+export interface NflSummary {
+  week: number;
+  anyLive: boolean;
+  nextKickoff: string | null;
+}
+
+export interface CardResult {
+  card: LeagueCard;
+  /** ms epoch: when this league's snapshot goes stale (null if never loaded). */
+  freshUntil: number | null;
+  nextRetryAt: number | null;
+  nfl: NflSummary | null;
+  refreshed: boolean;
+}
+
+export interface SnapshotDeps {
+  store: KvStore;
+  now: () => number;
+  getNfl: (week?: number) => Promise<NflState>;
+  fetchMatchup: (league: LeagueConfig, week: number | undefined, nfl: NflState) => Promise<Matchup>;
+  sleep?: (ms: number) => Promise<void>;
+}
+
+const NO_RETRY: RetryState = { failCount: 0, nextRetryAt: null, lastError: null, lastErrorAt: null };
+
+export function backoffSeconds(failCount: number): number {
+  return BACKOFF_S[Math.min(Math.max(failCount, 1), BACKOFF_S.length) - 1];
+}
+
+export class SnapshotService {
+  private last = new Map<string, LastGood | null>();
+  private retry: RetryState | undefined;
+  private inflight = new Map<string, Promise<void>>();
+
+  constructor(private deps: SnapshotDeps) {}
+
+  private key(week?: number) {
+    return week ? `w${week}` : 'current';
+  }
+
+  private async loadLast(key: string): Promise<LastGood | null> {
+    if (!this.last.has(key)) this.last.set(key, (await this.deps.store.get<LastGood>(`last:${key}`)) ?? null);
+    return this.last.get(key) ?? null;
+  }
+
+  private async loadRetry(): Promise<RetryState> {
+    if (!this.retry) this.retry = (await this.deps.store.get<RetryState>('retry')) ?? { ...NO_RETRY };
+    return this.retry;
+  }
+
+  /** Last-good snapshot without fetching (used after a front-end timeout). */
+  async peek(req: CardRequest): Promise<CardResult> {
+    const last = await this.loadLast(this.key(req.week));
+    const retry = await this.loadRetry();
+    return this.result(req, last, retry, null, false, { stale: true, error: 'timeout' });
+  }
+
+  async getCard(req: CardRequest): Promise<CardResult> {
+    const key = this.key(req.week);
+    const now = this.deps.now();
+    let nfl: NflState | null = null;
+    try {
+      nfl = await this.deps.getNfl(req.week);
+    } catch {
+      // NFL scoreboard down with no last-good: still try ESPN, just without game state.
+    }
+    const last = await this.loadLast(key);
+    const retry = await this.loadRetry();
+
+    if (req.simulate) return this.simulated(req, last, nfl);
+
+    if (last && now < last.freshUntil) return this.result(req, last, retry.failCount ? { ...NO_RETRY } : retry, nfl, false);
+    if (retry.nextRetryAt && now < retry.nextRetryAt) return this.result(req, last, retry, nfl, false);
+
+    let p = this.inflight.get(key);
+    if (!p) {
+      p = this.refresh(req, key, nfl).finally(() => this.inflight.delete(key));
+      this.inflight.set(key, p);
+    }
+    await p;
+    return this.result(req, this.last.get(key) ?? null, this.retry!, nfl, true);
+  }
+
+  private async refresh(req: CardRequest, key: string, nfl: NflState | null): Promise<void> {
+    const now = this.deps.now();
+    const nflForParse: NflState = nfl ?? { season: req.league.season, seasonType: 2, week: req.week ?? 0, fetchedAt: new Date(now).toISOString(), games: [], anyLive: false, nextKickoff: null };
+    try {
+      const matchup = await this.deps.fetchMatchup(req.league, req.week, nflForParse);
+      const ttlS = nfl ? freshnessTtlSeconds(nfl, new Date(now)) : 60;
+      const done = this.deps.now();
+      const last: LastGood = { matchup, lastSuccessAt: new Date(done).toISOString(), fetchedAt: done, freshUntil: done + ttlS * 1000 };
+      this.last.set(key, last);
+      await this.deps.store.put(`last:${key}`, last);
+      if (this.retry?.failCount) {
+        this.retry = { ...NO_RETRY };
+        await this.deps.store.put('retry', this.retry);
+      }
+    } catch (err: any) {
+      const kind: Exclude<FetchError, null> = err instanceof AdapterError ? err.kind : 'upstream';
+      const failCount = (this.retry?.failCount ?? 0) + 1;
+      const done = this.deps.now();
+      this.retry = {
+        failCount,
+        nextRetryAt: done + backoffSeconds(failCount) * 1000,
+        lastError: kind,
+        lastErrorAt: new Date(done).toISOString(),
+        detail: String(err?.message ?? err).slice(0, 200),
+      };
+      await this.deps.store.put('retry', this.retry);
+    }
+  }
+
+  private async simulated(req: CardRequest, last: LastGood | null, nfl: NflState | null): Promise<CardResult> {
+    const now = this.deps.now();
+    if (req.simulate === 'hang') await (this.deps.sleep ?? ((ms) => new Promise((r) => setTimeout(r, ms))))(20_000);
+    const retry: RetryState = {
+      failCount: 1,
+      nextRetryAt: now + BACKOFF_S[0] * 1000,
+      lastError: req.simulate === 'auth' ? 'auth' : req.simulate === 'hang' ? 'timeout' : 'upstream',
+      lastErrorAt: new Date(now).toISOString(),
+      detail: `simulated ${req.simulate}`,
+    };
+    return this.result(req, req.simulate === 'never' ? null : last, retry, nfl, false);
+  }
+
+  private result(
+    req: CardRequest,
+    last: LastGood | null,
+    retry: RetryState,
+    nfl: NflState | null,
+    refreshed: boolean,
+    override?: { stale: boolean; error: Exclude<FetchError, null> },
+  ): CardResult {
+    const now = this.deps.now();
+    const failing = retry.failCount > 0 && retry.lastError !== null;
+    const card: LeagueCard = {
+      provider: req.league.provider,
+      leagueId: req.league.leagueId,
+      leagueName: req.league.displayName,
+      ...(req.league.scoringLabel ? { scoringLabel: req.league.scoringLabel } : {}),
+      matchup: last?.matchup ?? null,
+      lastSuccessAt: last?.lastSuccessAt ?? null,
+      stale: override?.stale ?? (!last || now >= last.freshUntil || failing),
+      error: override?.error ?? (failing ? retry.lastError : null),
+      failCount: retry.failCount,
+      nextRetryAt: retry.nextRetryAt && failing ? new Date(retry.nextRetryAt).toISOString() : null,
+    };
+    return {
+      card,
+      freshUntil: last && !failing ? last.freshUntil : null,
+      nextRetryAt: failing ? retry.nextRetryAt : null,
+      nfl: nfl ? { week: nfl.week, anyLive: nfl.anyLive, nextKickoff: nfl.nextKickoff } : null,
+      refreshed,
+    };
+  }
+
+  async health() {
+    const retry = await this.loadRetry();
+    const last = await this.loadLast('current');
+    return {
+      lastSuccessAt: last?.lastSuccessAt ?? null,
+      freshUntil: last ? new Date(last.freshUntil).toISOString() : null,
+      cacheAgeS: last ? Math.round((this.deps.now() - last.fetchedAt) / 1000) : null,
+      ...retry,
+      nextRetryAt: retry.nextRetryAt ? new Date(retry.nextRetryAt).toISOString() : null,
+    };
+  }
+}
+
+/** Cache of NFL state per week inside the NFL Durable Object (same freshness rule). */
+export class NflCache {
+  private mem = new Map<string, { state: NflState; freshUntil: number }>();
+  private inflight = new Map<string, Promise<NflState>>();
+
+  constructor(
+    private deps: { store: KvStore; now: () => number; fetch: (week?: number) => Promise<NflState> },
+  ) {}
+
+  async get(week?: number): Promise<NflState> {
+    const key = week ? `w${week}` : 'current';
+    const now = this.deps.now();
+    let hit = this.mem.get(key);
+    if (!hit) {
+      const stored = await this.deps.store.get<{ state: NflState; freshUntil: number }>(`nfl:${key}`);
+      if (stored) this.mem.set(key, (hit = stored));
+    }
+    if (hit && now < hit.freshUntil) return hit.state;
+    let p = this.inflight.get(key);
+    if (!p) {
+      p = (async () => {
+        try {
+          const state = await this.deps.fetch(week);
+          const t = this.deps.now();
+          const entry = { state, freshUntil: t + freshnessTtlSeconds(state, new Date(t)) * 1000 };
+          this.mem.set(key, entry);
+          await this.deps.store.put(`nfl:${key}`, entry);
+          return state;
+        } catch (err) {
+          if (hit) return hit.state; // last-good beats nothing
+          throw err;
+        }
+      })().finally(() => this.inflight.delete(key));
+      this.inflight.set(key, p);
+    }
+    return p;
+  }
+
+  health() {
+    return [...this.mem.entries()].map(([k, v]) => ({ key: k, week: v.state.week, anyLive: v.state.anyLive, nextKickoff: v.state.nextKickoff, freshUntil: new Date(v.freshUntil).toISOString() }));
+  }
+}
+
+/** Server-directed poll time (plan §3.4). */
+export function computeNextPollAt(results: Pick<CardResult, 'freshUntil' | 'nextRetryAt' | 'nfl'>[], now: number, rand = Math.random): number {
+  const candidates: number[] = [];
+  for (const r of results) {
+    if (r.freshUntil && r.freshUntil > now) candidates.push(r.freshUntil + 1500 + Math.floor(rand() * 1500));
+    if (r.nextRetryAt && r.nextRetryAt > now) candidates.push(r.nextRetryAt + 500);
+    if (r.nfl?.nextKickoff) {
+      const k = Date.parse(r.nfl.nextKickoff);
+      if (k > now) candidates.push(k + 2000);
+    }
+  }
+  const next = candidates.length ? Math.min(...candidates) : now + 60_000;
+  return Math.min(now + 15 * 60_000, Math.max(now + 15_000, next));
+}

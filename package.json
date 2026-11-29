@@ -3,8 +3,10 @@
   "private": true,
   "packageManager": "pnpm@10.28.0",
   "scripts": {
+    "build": "pnpm --filter web build && pnpm --filter worker gen:static",
     "dev": "pnpm --filter worker dev",
-    "deploy": "pnpm --filter worker run deploy",
+    "dev:web": "pnpm --filter web dev",
+    "deploy": "pnpm build && pnpm --filter worker exec wrangler deploy",
     "test": "pnpm --filter worker test",
     "typecheck": "pnpm --filter worker typecheck",
     "record:espn": "pnpm --filter worker record:espn",

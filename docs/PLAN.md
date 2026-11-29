@@ -1,4 +1,4 @@
-# Fantasy Hub — Build Plan (v3)
+# Fantasy Hub — Build Plan (v3.1)
 
 A free web app / PWA that shows all of my fantasy football matchups (ESPN first, then Sleeper and Yahoo) on one screen, with live scores refreshed every 30–60 seconds, usable on iPad, phone and desktop.
 
@@ -7,6 +7,20 @@ This plan is written to be handed to a Claude Code session. Claude Code: read th
 **Current situation:** all 3 private ESPN leagues are under **one ESPN login**. A single `espn_s2` + `SWID` pair, stored as Worker secrets, covers everything for v1.
 
 **Changes in v3 (second review):** every configured league always returns a card, even if it has never loaded, and each upstream request has a timeout. The server tells the client when to poll next (`nextPollAt`). The NFL week and ESPN matchup period are tracked separately, so two-week playoff rounds work. The Phase 1 exit criteria include a cold-cache CPU check across all three leagues. Raw fixtures are git-ignored by default, and only sanitized copies are committed.
+
+**Changes in v3.1 (Phase 0 results, 2026-11-29). Durable Objects become the snapshot service:**
+- **The Cache API cannot be used.** Cloudflare's docs say: "For Workers fronted by Cloudflare Access, the Cache API is not currently available." Every request was re-fetching and re-parsing ESPN data.
+- **CPU measured on the deployed Worker:** p50 was 1.5–6 ms, with spikes to 10–25 ms, so the 10 ms budget was borderline. Even 401 responses used 3–8 ms because of a 909 KB bundle. Taking zod out of the runtime cut the bundle to 136 KB and Worker startup from 13 ms to 1 ms. Zod now runs in tests only.
+- **Decision:** what §3.5 called the last mitigation becomes the Phase 1 design. There is **one `LeagueDO` per (user scope, provider, league)** and **one global `NflDO`**. Both are SQLite-backed, which Workers Free requires.
+  - The objects hold freshness, last-good and retry state in memory plus storage.
+  - They coalesce fetches across all devices globally, not per data center, so the §3.2 caveat no longer applies.
+  - They do all ESPN parsing, under the DO CPU limit (30 s by default).
+  - The front Worker only verifies the JWT, fans out over RPC with an 8 s timeout per league (falling back to the object's last-good data via `peek()`), and computes `nextPollAt`.
+  - The objects use no timers or alarms. They become eligible for hibernation 10 s after a request, so duration is billed only while a refresh is running. The estimate is about 200 of the 13,000 free GB-s per day. Free tier: 100k DO requests/day; our usage is a few thousand. 100k rows written/day; we write only on a successful refresh or a change in error state.
+- **ESPN request findings:** `mMatchupScore` + `mScoreboard` with `X-Fantasy-Filter` `{schedule: {filterMatchupPeriodIds, filterTeamIds:[myTeamId]}}` returns only my matchup. That's 476 KB → 90 KB on a 12-team league, and about 0.7 ms to parse. `mMatchupScore` alone leaves out `playerPoolEntry`. During games `totalPoints` stays at 0 and the live value is `totalPointsLive`. `mRoster` isn't needed.
+- **Playoff formats (all 3 leagues read):** two leagues have 6-team brackets with one-week rounds (weeks 15/16/17). One has a 4-team bracket with a one-week semifinal (week 15) and a **two-week final (weeks 16–17)**. ESPN reports that as `playoffMatchupPeriodLengthByRound {1:1, 2:2}` with `playoffMatchupPeriodLength: 0`. Still to confirm in week 17: whether `totalPointsLive` is already cumulative for the two-week final. Until then the adapter adds the prior week's `pointsByScoringPeriod` to the live week.
+- **Config and deploy:** league config is a `LEAGUES_JSON` secret, and `ACCESS_TEAM`/`ACCESS_AUD` are secrets too, so CI deploys can't overwrite them. The web app is embedded into the Worker (`scripts/gen-static.ts`) instead of using `[assets]`, because asset uploads can't pass through the Claude Code cloud session's auth proxy. `keep_vars = true` stops a deploy from deleting variables added in the dashboard.
+- **Phase 1 test hook:** `/api/dashboard?simulate=<leagueId>:<error|never|auth|hang>` (also usable from the app URL) forces each failure state without persisting anything. It replaces the mock-mode requirement for exit test 4.
 
 **Changes from v1 of this plan:** the work now starts with a one-league proof (Phase 0). The first release is personal, with config and secrets instead of account linking and a credentials database. Refresh timing is now separate from how long the last good result is kept, and each league fails on its own. Cards show margin, projected margin and starters left instead of a win-probability bar. The cross-league rooting view is the first upgrade. JWT verification and preview-URL protection are explicit, private data is kept out of the offline cache, and the app no longer misses kickoff after an idle stretch.
 
@@ -68,6 +82,8 @@ This plan is written to be handed to a Claude Code session. Claude Code: read th
 - **Error backoff per league:** 30 s → 60 s → 2 min → 5 min, tracked in that league's own retry-state entry (`failCount`, `nextRetryAt`; see §3.3). One league backing off doesn't affect the others.
 
 ### 3.2 Caching is best effort in v1 (and that's OK)
+> **v3.1:** superseded. The Cache API isn't available behind Access, and per-league Durable Objects give global deduplication (see the v3.1 changes at the top).
+
 - The Workers Cache API is **local to each Cloudflare data center**. My iPad and phone may hit different data centers and each trigger their own upstream fetch.
 - The in-memory "share one in-flight fetch" map only works **within one Worker isolate**.
 - With 1 user, 3 leagues and a couple of devices, the worst case is still only a few ESPN calls per minute, so this is acceptable. If it's ever needed, move to a single Durable Object per league for global deduplication (free tier).
@@ -83,7 +99,9 @@ This plan is written to be handed to a Claude Code session. Claude Code: read th
 - Pause when the tab is hidden; refetch right away on focus or when the app comes back to the foreground.
 - **The service worker caches the app shell only, never `/api/*`** (`NetworkOnly` for API routes). Private league data is kept in memory only. If a "last snapshot while offline" feature is wanted later, it becomes an opt-in setting.
 
-### 3.5 Free-tier budget (1 user, 3 leagues, 2 devices, 12-hour Sunday)
+### 3.5 Free-tier budget
+> **v3.1:** mitigations 1–3 are done, and 5 (parsing in a Durable Object) is now the base design. Mitigation 4 (per-league client requests) is unnecessary because the front Worker no longer parses.
+ (1 user, 3 leagues, 2 devices, 12-hour Sunday)
 - Worker requests: about 2 devices × 2/min × 720 min ≈ 2,900/day (limit: 100,000/day).
 - ESPN calls: at most about 3 × 2/min × number of data centers involved. That's a few thousand per day; they count as subrequests, not Worker requests.
 - ⚠️ **CPU: 10 ms per invocation on Workers Free, covering the whole invocation:** JWT verification, parsing all three ESPN responses, and serializing the reply. Time spent waiting on network fetches doesn't count, but parsing three responses in one request does. Measured for one league in **Phase 0** and for all three, cold cache, in **Phase 1**. Mitigations, in order:
@@ -246,13 +264,13 @@ No settings UI in v1. Configuration lives in the repo and in secrets.
 ## 10. Phases and acceptance criteria
 
 ### Phase 0 — Prove it with one league (do this first; small)
-- [ ] Minimal Worker deployed (not just `wrangler dev`) with secrets set, behind Access (my email only, JWT verified, Preview URLs off).
-- [ ] Fetch **one** of my private leagues from the deployed Worker and return a bare matchup: both team totals plus starters with points. A plain HTML page is fine.
-- [ ] Record fixtures during a live game.
-- [ ] **During a live game, compare against ESPN FantasyCast:** team totals and player points match, and record how many seconds it takes a change on ESPN to show up here.
-- [ ] Check CPU time per request with `wrangler tail` and the dashboard metrics. If it's near or over 10 ms, apply the §3.5 mitigations before moving on.
-- [ ] Read all 3 leagues' `mSettings` once and report each league's playoff format (start week, round length, number of teams), so the playoff logic is designed against real settings.
-- [ ] Measure the upstream response time to set the request timeout.
+- [x] Minimal Worker deployed (not just `wrangler dev`) with secrets set, behind Access (my email only, JWT verified, Preview URLs off).
+- [x] Fetch **one** of my private leagues from the deployed Worker and return a bare matchup: both team totals plus starters with points. A plain HTML page is fine.
+- [ ] Record fixtures during a live game. (A public league was recorded and sanitized; private leagues still to do, since the recorder needs the cookies locally.)
+- [ ] *(open)* **During a live game, compare against ESPN FantasyCast:** team totals and player points match, and record how many seconds it takes a change on ESPN to show up here.
+- [x] Check CPU time per request with `wrangler tail` and the dashboard metrics. If it's near or over 10 ms, apply the §3.5 mitigations before moving on.
+- [x] Read all 3 leagues' `mSettings` once and report each league's playoff format (start week, round length, number of teams), so the playoff logic is designed against real settings.
+- [x] Measure the upstream response time to set the request timeout. (58–300 ms observed; 6 s timeout kept.)
 - **Exit:** private access works from Cloudflare, the field mapping is confirmed, latency ≤ 60 s, CPU is within budget, playoff formats are known. If any of these fail, stop and report back before building further.
 
 ### Phase 1 — Personal v1 (the finish line)

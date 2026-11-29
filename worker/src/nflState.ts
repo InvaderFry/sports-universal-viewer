@@ -73,32 +73,13 @@ export function gamesByTeamId(nfl: NflState): Map<string, { game: NflGame; side:
   return m;
 }
 
-/**
- * Fetch NFL state, cached globally (not per user: it's public data) in the
- * Cache API with the kickoff-capped TTL. `week` selects a specific week.
- */
-export async function getNflState(opts: { week?: number; seasonType?: number; cache?: Cache } = {}): Promise<NflState> {
+/** Fetch NFL state (no caching here; the NFL Durable Object caches it). */
+export async function fetchNflState(opts: { week?: number; seasonType?: number; timeoutMs?: number; now?: () => number } = {}): Promise<NflState> {
   const url = new URL(SCOREBOARD_URL);
   if (opts.week) {
     url.searchParams.set('week', String(opts.week));
-    url.searchParams.set('seasontype', String(opts.seasonType ?? 2));
+    url.searchParams.set('seasontype', String(opts.seasonType ?? (opts.week > 18 ? 3 : 2)));
   }
-  const cacheKey = new Request(`https://cache.internal/nfl/scoreboard?${url.searchParams}`);
-  const cache = opts.cache;
-  if (cache) {
-    const hit = await cache.match(cacheKey);
-    if (hit) return (await hit.json()) as NflState;
-  }
-  const { json } = await fetchJson(url.toString(), { timeoutMs: 6000 });
-  const state = parseScoreboard(json);
-  if (cache) {
-    const ttl = freshnessTtlSeconds(state);
-    await cache.put(
-      cacheKey,
-      new Response(JSON.stringify(state), {
-        headers: { 'content-type': 'application/json', 'cache-control': `max-age=${ttl}` },
-      }),
-    );
-  }
-  return state;
+  const { json } = await fetchJson(url.toString(), { timeoutMs: opts.timeoutMs ?? 6000 });
+  return parseScoreboard(json, new Date((opts.now ?? Date.now)()));
 }
