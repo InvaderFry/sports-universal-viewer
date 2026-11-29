@@ -1,22 +1,30 @@
-import { useQuery } from '@tanstack/react-query';
+import { useEffect, useMemo, useState } from 'react';
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { fetchDashboard, LoginRequired, relogin } from './api';
 import { useHashRoute, useNow, useStoredState, useWakeLock } from './hooks';
+import { groupFeed } from '../../worker/src/feed';
 import { Overview, sortCards, type SortKey } from './views/Overview';
 import { MatchupView } from './views/Matchup';
 import { RootingView } from './views/Rooting';
+import { PlaysView } from './views/Plays';
 
 // `?simulate=<leagueId>:<error|never|auth|hang>` forces failure states (Phase 1 exit test 4).
 const SIMULATE = new URLSearchParams(window.location.search).get('simulate') ?? undefined;
+
+type View = 'overview' | 'detail' | 'rooting' | 'plays';
 
 export function App() {
   const now = useNow();
   const hash = useHashRoute();
   const [sort, setSort] = useStoredState<SortKey>('sort', 'margin');
   const wake = useWakeLock();
+  /** undefined = the current week (live); a number = a past week. */
+  const [week, setWeek] = useState<number | undefined>(undefined);
+  const [currentWeek, setCurrentWeek] = useState<number | null>(null);
 
   const q = useQuery({
-    queryKey: ['dashboard', SIMULATE],
-    queryFn: () => fetchDashboard(SIMULATE),
+    queryKey: ['dashboard', SIMULATE, week],
+    queryFn: () => fetchDashboard({ simulate: SIMULATE, week }),
     // Poll when the server says to (plan §3.4); pauses while hidden, refetches on return.
     refetchInterval: (query) => {
       const d = query.state.data;
@@ -28,23 +36,54 @@ export function App() {
     refetchOnWindowFocus: 'always',
     refetchOnReconnect: 'always',
     staleTime: 10_000,
+    placeholderData: keepPreviousData,
     retry: (n, err) => !(err instanceof LoginRequired) && n < 1,
   });
 
+  useEffect(() => {
+    if (week === undefined && q.data?.nflWeek) setCurrentWeek(q.data.nflWeek);
+  }, [week, q.data?.nflWeek]);
+
   const cards = q.data?.leagues ?? [];
+  const feed = q.data?.feed ?? [];
+  const plays = useMemo(() => groupFeed(feed), [feed]);
   const ordered = sortCards(cards, sort);
   const detailId = hash.startsWith('#/m/') ? decodeURIComponent(hash.slice(4)) : null;
   const detailIdx = detailId ? ordered.findIndex((c) => c.leagueId === detailId) : -1;
   const open = (id: string) => (window.location.hash = `#/m/${encodeURIComponent(id)}`);
   const back = () => (window.location.hash = '');
-  const view: 'overview' | 'detail' | 'rooting' = hash === '#/rooting' ? 'rooting' : detailIdx >= 0 ? 'detail' : 'overview';
+  const view: View = hash === '#/rooting' ? 'rooting' : hash === '#/plays' ? 'plays' : detailIdx >= 0 ? 'detail' : 'overview';
+  const pastWeek = week !== undefined;
+  const shownWeek = week ?? q.data?.nflWeek ?? currentWeek;
+  const weeks = currentWeek ? Array.from({ length: currentWeek }, (_, i) => currentWeek - i) : [];
+
+  const tab = (v: View, href: string, label: string) => (
+    <a href={href} className={`tab ${view === v ? 'tab-on' : ''}`} aria-current={view === v ? 'page' : undefined}>
+      {label}
+    </a>
+  );
 
   return (
     <div className="app">
       <header className="top">
         <div className="brand">
-          <span className="hide-sm">Fantasy Hub <span className="week">· </span></span>
-          {q.data?.nflWeek ? <span className="week">Week {q.data.nflWeek}</span> : null}
+          <span className="hide-sm">Fantasy Hub </span>
+          {weeks.length > 0 ? (
+            <select
+              className="week-select"
+              value={week ?? ''}
+              onChange={(e) => setWeek(e.target.value === '' || Number(e.target.value) === currentWeek ? undefined : Number(e.target.value))}
+              aria-label="Week"
+            >
+              {weeks.map((w) => (
+                <option key={w} value={w === currentWeek ? '' : w}>
+                  Week {w}{w === currentWeek ? ' (now)' : ''}
+                </option>
+              ))}
+            </select>
+          ) : shownWeek ? (
+            <span className="week">Week {shownWeek}</span>
+          ) : null}
         </div>
         <div className="controls">
           {view === 'overview' && (
@@ -71,11 +110,20 @@ export function App() {
 
       {view !== 'detail' && (
         <nav className="tabs" aria-label="Views">
-          <a href="#" className={`tab ${view === 'overview' ? 'tab-on' : ''}`} aria-current={view === 'overview' ? 'page' : undefined}>Matchups</a>
-          <a href="#/rooting" className={`tab ${view === 'rooting' ? 'tab-on' : ''}`} aria-current={view === 'rooting' ? 'page' : undefined}>Rooting</a>
+          {tab('overview', '#', 'Matchups')}
+          {tab('plays', '#/plays', 'Plays')}
+          {tab('rooting', '#/rooting', 'Rooting')}
         </nav>
       )}
 
+      {pastWeek && (
+        <div className="banner banner-info">
+          Viewing week {week}.{' '}
+          <button className="btn" onClick={() => setWeek(undefined)}>
+            Back to this week
+          </button>
+        </div>
+      )}
       {SIMULATE && <div className="banner banner-warn">Test mode: simulating {SIMULATE}</div>}
       {q.data?.globalError === 'auth' && (
         <div className="banner banner-bad">ESPN login expired. Update the ESPN_S2 / ESPN_SWID secrets in Cloudflare.</div>
@@ -89,7 +137,7 @@ export function App() {
         <div className="banner banner-warn">Can't reach the server ({String((q.error as Error).message)}). Showing the last data, retrying.</div>
       )}
 
-      <main>
+      <main className={q.isPlaceholderData ? 'loading-week' : ''}>
         {q.isPending ? (
           <div className="grid">
             {[0, 1, 2].map((i) => (
@@ -98,8 +146,11 @@ export function App() {
           </div>
         ) : view === 'rooting' ? (
           <RootingView cards={cards} />
+        ) : view === 'plays' ? (
+          <PlaysView feed={feed} now={now} pastWeek={pastWeek} />
         ) : view === 'detail' ? (
           <MatchupView
+            key={`${ordered[detailIdx].leagueId}:${ordered[detailIdx].matchup?.scoringPeriodId ?? ''}`}
             card={ordered[detailIdx]}
             now={now}
             onBack={back}
@@ -107,7 +158,7 @@ export function App() {
             onNext={detailIdx < ordered.length - 1 ? () => open(ordered[detailIdx + 1].leagueId) : undefined}
           />
         ) : (
-          <Overview cards={cards} now={now} sort={sort} onOpen={open} />
+          <Overview cards={cards} now={now} sort={sort} onOpen={open} plays={pastWeek ? [] : plays} />
         )}
       </main>
     </div>

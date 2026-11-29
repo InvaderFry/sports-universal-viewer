@@ -88,3 +88,23 @@ export function useScoreFlash(me: number | undefined, opp: number | undefined): 
   }, [me, opp]);
   return flash;
 }
+
+/**
+ * The last change of a number, shown for `ms` (e.g. a "+6.1" badge that pops
+ * when a score moves). `n` changes on every update so the animation restarts.
+ */
+export function useDelta(value: number | undefined, ms = 4000): { delta: number; n: number } | null {
+  const prev = useRef<number | undefined>(undefined);
+  const [d, setD] = useState<{ delta: number; n: number } | null>(null);
+  useEffect(() => {
+    const p = prev.current;
+    prev.current = value;
+    if (p === undefined || value === undefined) return;
+    const delta = Math.round((value - p) * 100) / 100;
+    if (Math.abs(delta) < 0.05) return;
+    setD((x) => ({ delta, n: (x?.n ?? 0) + 1 }));
+    const t = setTimeout(() => setD(null), ms);
+    return () => clearTimeout(t);
+  }, [value, ms]);
+  return d;
+}

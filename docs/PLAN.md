@@ -294,6 +294,11 @@ No settings UI in v1. Configuration lives in the repo and in secrets.
 
 ### Phase 3 — More polish
 - Big-play feed (point deltas between snapshots, grouped by player, with per-league effect); historical weeks; score-change animations; sort options.
+- *v3.1 status: done.*
+  - **Big-play feed:** each `LeagueDO` diffs every new snapshot against the previous one (`diffSnapshots`, starters only, so lineup swaps aren't plays) and keeps the last 80 per-player changes for the current scoring period in its storage. That works across devices and keeps building while the app is closed, with no extra upstream calls. `/api/dashboard` returns the leagues' events merged. The app's `groupFeed` joins the same player's change across leagues within 2 min into one play with per-league effect and net. Changes seen after a gap of more than 5 min are labeled "catch-up". The Plays tab has filters (big plays of 3+ points, all, my players, against me), and each overview card shows its league's last big play.
+  - **Historical weeks:** a week picker in the header. Past weeks go through the same per-week Durable Object snapshots; a finished past week is cached for 6 h.
+  - **Score-change animations:** "+6.1"-style badges on team scores and player rows, plus the existing card flash (both respect reduced-motion).
+  - **Sort options:** overview (closest now, closest projected, league order) and rooting (swing, net, kickoff).
 
 ### Phase 4 — Sleeper, then Yahoo
 - **Sleeper:** official read-only API, no auth, stay under 1,000 calls per minute. Endpoints: `/v1/state/nfl`, `/v1/user/{username}`, `/v1/user/{id}/leagues/nfl/{season}`, `/v1/league/{id}/rosters|users|matchups/{week}`. Player DB (`/v1/players/nfl`, about 5 MB, fetch at most once a day; keep only needed fields). It includes cross-platform IDs (e.g., `espn_id`, `yahoo_id`) for cross-provider rooting.

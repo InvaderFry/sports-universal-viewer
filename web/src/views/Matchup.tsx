@@ -1,8 +1,9 @@
 import { useEffect, useRef } from 'react';
 import type { LeagueCard, PlayerSlot } from '../types';
 import { ago, errorText, gameText, injuryTag, marginText, projText, pts } from '../format';
+import { Delta } from '../components/Delta';
 
-function Player({ s, align }: { s: PlayerSlot | undefined; align: 'left' | 'right' }) {
+function Player({ s, align, mine }: { s: PlayerSlot | undefined; align: 'left' | 'right'; mine: boolean }) {
   if (!s) return <div className={`pl pl-${align}`} />;
   const g = s.game;
   const live = g?.state === 'in';
@@ -23,7 +24,9 @@ function Player({ s, align }: { s: PlayerSlot | undefined; align: 'left' | 'righ
         </div>
       </div>
       <div className="pl-pts">
-        <div className="pl-score">{pts(s.points)}</div>
+        <div className="pl-score">
+          {align === 'right' && <Delta value={s.points} invert={!mine} />} {pts(s.points)} {align === 'left' && <Delta value={s.points} invert={!mine} />}
+        </div>
         {s.projected !== undefined && <div className="pl-proj">{s.projected.toFixed(1)}</div>}
       </div>
     </div>
@@ -36,9 +39,9 @@ function Rows({ mine, theirs }: { mine: PlayerSlot[]; theirs: PlayerSlot[] }) {
     <div className="rows">
       {Array.from({ length: n }, (_, i) => (
         <div className="row" key={i}>
-          <Player s={mine[i]} align="left" />
+          <Player key={`m${mine[i]?.player?.providerPlayerId ?? i}`} s={mine[i]} align="left" mine />
           <div className="slot">{mine[i]?.slot ?? theirs[i]?.slot}</div>
-          <Player s={theirs[i]} align="right" />
+          <Player key={`o${theirs[i]?.player?.providerPlayerId ?? i}`} s={theirs[i]} align="right" mine={false} />
         </div>
       ))}
     </div>
@@ -96,7 +99,9 @@ export function MatchupView({ card, now, onBack, onPrev, onNext }: { card: Leagu
           <div className="scoreboard">
             <div className="sb-side">
               <div className="tname">{m.me.name}</div>
-              <div className="score big">{pts(m.me.points)}</div>
+              <div className="score big">
+                {pts(m.me.points)} <Delta value={m.me.points} />
+              </div>
               <div className="muted">proj {m.me.projected?.toFixed(1) ?? '–'} · {m.me.startersLeft} left · {m.me.startersPlaying} playing</div>
             </div>
             <div className="sb-mid">
@@ -105,7 +110,9 @@ export function MatchupView({ card, now, onBack, onPrev, onNext }: { card: Leagu
             </div>
             <div className="sb-side right">
               <div className="tname">{m.opponent?.name ?? '—'}</div>
-              <div className="score big">{m.opponent ? pts(m.opponent.points) : '–'}</div>
+              <div className="score big">
+                {m.opponent && <Delta value={m.opponent.points} invert />} {m.opponent ? pts(m.opponent.points) : '–'}
+              </div>
               {m.opponent && <div className="muted">proj {m.opponent.projected?.toFixed(1) ?? '–'} · {m.opponent.startersLeft} left · {m.opponent.startersPlaying} playing</div>}
             </div>
           </div>

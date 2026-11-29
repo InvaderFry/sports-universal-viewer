@@ -10,6 +10,7 @@ import { buildCtx, ConfigError, type Ctx } from './config';
 import type { Env } from './env';
 import { computeNextPollAt, type CardResult, type Simulate } from './snapshot';
 import { buildRooting } from './rooting';
+import type { FeedEvent } from './feed';
 
 type App = { Bindings: Env; Variables: { ctx: Ctx } };
 const app = new Hono<App>();
@@ -56,7 +57,7 @@ function placeholderCard(league: LeagueConfig, error: 'timeout' | 'upstream'): C
       ...(league.scoringLabel ? { scoringLabel: league.scoringLabel } : {}),
       matchup: null, lastSuccessAt: null, stale: true, error, failCount: 1, nextRetryAt: new Date(Date.now() + 30_000).toISOString(),
     },
-    freshUntil: null, nextRetryAt: Date.now() + 30_000, nfl: null, refreshed: false,
+    freshUntil: null, nextRetryAt: Date.now() + 30_000, nfl: null, refreshed: false, feed: [],
   };
 }
 
@@ -110,12 +111,14 @@ app.get('/api/dashboard', async (c) => {
   const results = await Promise.all(ctx.leagues.map((l) => leagueCard(c.env, ctx, l, week, sim.get(l.leagueId))));
   const now = Date.now();
   const nflWeek = week ?? results.find((r) => r.nfl)?.nfl?.week ?? results.find((r) => r.card.matchup)?.card.matchup?.scoringPeriodId ?? 0;
-  const body: Dashboard & { timings: Record<string, unknown> } = {
+  const body: Dashboard & { feed: FeedEvent[]; timings: Record<string, unknown> } = {
     nflWeek,
     generatedAt: new Date(now).toISOString(),
     nextPollAt: new Date(computeNextPollAt(results, now)).toISOString(),
     globalError: results.some((r) => r.card.error === 'auth') ? 'auth' : null,
     leagues: results.map((r) => r.card),
+    // Per-player point changes from every league, newest first (grouped into plays client-side).
+    feed: results.flatMap((r) => r.feed ?? []).sort((a, b) => b.at.localeCompare(a.at)),
     timings: Object.fromEntries(results.map((r) => [r.card.leagueId, { refreshed: r.refreshed, ...((r as any).timings ?? {}) }])),
   };
   return c.json(body);

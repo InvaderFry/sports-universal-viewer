@@ -10,7 +10,7 @@ const NOW = Date.now();
 function card(l: LeagueConfig, o: Partial<CardResult['card']> = {}): CardResult {
   return {
     card: { provider: 'espn', leagueId: l.leagueId, leagueName: l.displayName, matchup: null, lastSuccessAt: '2026-11-29T20:00:00.000Z', stale: false, error: null, failCount: 0, nextRetryAt: null, ...o },
-    freshUntil: NOW + 30_000, nextRetryAt: null, nfl: { week: 12, anyLive: true, nextKickoff: null }, refreshed: true,
+    freshUntil: NOW + 30_000, nextRetryAt: null, nfl: { week: 12, anyLive: true, nextKickoff: null }, refreshed: true, feed: [],
   };
 }
 

@@ -1,6 +1,8 @@
 import type { LeagueCard } from '../types';
 import { ago, errorText, inSeconds, marginText, projText, pts, statusLabel } from '../format';
 import { useScoreFlash } from '../hooks';
+import { Delta } from '../components/Delta';
+import { lastPlayFor, type FeedPlay } from '../../../worker/src/feed';
 
 export type SortKey = 'margin' | 'projected' | 'league';
 
@@ -23,10 +25,11 @@ function Freshness({ card, now }: { card: LeagueCard; now: number }) {
   return <span className={`fresh fresh-${level}`}>{text}</span>;
 }
 
-export function MatchupCard({ card, now, onOpen }: { card: LeagueCard; now: number; onOpen: () => void }) {
+export function MatchupCard({ card, now, onOpen, plays = [] }: { card: LeagueCard; now: number; onOpen: () => void; plays?: FeedPlay[] }) {
   const m = card.matchup;
   const flash = useScoreFlash(m?.me.points, m?.opponent?.points);
   const proj = m ? projText(m.projectedMargin) : null;
+  const last = m ? lastPlayFor(plays, card.leagueId) : null;
   return (
     <button className={`card ${flash ? `flash-${flash}` : ''}`} onClick={onOpen} disabled={!m} aria-label={`${card.leagueName} matchup details`}>
       <div className="card-head">
@@ -43,7 +46,9 @@ export function MatchupCard({ card, now, onOpen }: { card: LeagueCard; now: numb
           <div className="teams">
             <div className="side">
               <div className="tname">{m.me.name}</div>
-              <div className="score">{pts(m.me.points)}</div>
+              <div className="score">
+                {pts(m.me.points)} <Delta value={m.me.points} />
+              </div>
               <div className="left">
                 <b>{m.me.startersLeft}</b> left{m.me.startersPlaying ? ` · ${m.me.startersPlaying} playing` : ''}
               </div>
@@ -51,7 +56,9 @@ export function MatchupCard({ card, now, onOpen }: { card: LeagueCard; now: numb
             <div className="vs">vs</div>
             <div className="side right">
               <div className="tname">{m.opponent?.name ?? '—'}</div>
-              <div className="score">{m.opponent ? pts(m.opponent.points) : '–'}</div>
+              <div className="score">
+                {m.opponent && <Delta value={m.opponent.points} invert />} {m.opponent ? pts(m.opponent.points) : '–'}
+              </div>
               {m.opponent && (
                 <div className="left">
                   <b>{m.opponent.startersLeft}</b> left{m.opponent.startersPlaying ? ` · ${m.opponent.startersPlaying} playing` : ''}
@@ -72,6 +79,17 @@ export function MatchupCard({ card, now, onOpen }: { card: LeagueCard; now: numb
         </div>
       )}
 
+      {last && (
+        <div className={`lastplay ${last.effect.signed >= 0 ? 'up' : 'down'}`}>
+          <span className="muted">Last big play:</span> {last.play.name}{' '}
+          <b>
+            {last.effect.signed >= 0 ? '+' : '−'}
+            {Math.abs(last.effect.signed).toFixed(1)}
+          </b>{' '}
+          <span className="muted">· {ago(last.play.at, now)}</span>
+        </div>
+      )}
+
       <div className="card-foot">
         <Freshness card={card} now={now} />
       </div>
@@ -79,11 +97,11 @@ export function MatchupCard({ card, now, onOpen }: { card: LeagueCard; now: numb
   );
 }
 
-export function Overview({ cards, now, sort, onOpen }: { cards: LeagueCard[]; now: number; sort: SortKey; onOpen: (leagueId: string) => void }) {
+export function Overview({ cards, now, sort, onOpen, plays }: { cards: LeagueCard[]; now: number; sort: SortKey; onOpen: (leagueId: string) => void; plays: FeedPlay[] }) {
   return (
     <div className="grid">
       {sortCards(cards, sort).map((c) => (
-        <MatchupCard key={c.leagueId} card={c} now={now} onOpen={() => onOpen(c.leagueId)} />
+        <MatchupCard key={`${c.leagueId}:${c.matchup?.scoringPeriodId ?? ''}`} card={c} now={now} plays={plays} onOpen={() => onOpen(c.leagueId)} />
       ))}
     </div>
   );

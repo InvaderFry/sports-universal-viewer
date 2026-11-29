@@ -3,7 +3,7 @@
 All of my fantasy football matchups (ESPN first, then Sleeper and Yahoo) on one screen, with live scores.
 It runs on Cloudflare Workers Free with Durable Objects, behind Cloudflare Access. The build plan is [docs/PLAN.md](docs/PLAN.md) (v3.1).
 
-**Status: Phase 2 (cross-league rooting view) on top of Phase 1 (personal v1).** The front Worker verifies the Access JWT. One Durable Object per league holds that league's snapshot, last-good result and backoff state. A React PWA shows the overview and the matchup detail. Setup is in [docs/SETUP.md](docs/SETUP.md).
+**Status: Phases 1–3 done** (personal v1, cross-league rooting view, big-play feed, historical weeks). The front Worker verifies the Access JWT. One Durable Object per league holds that league's snapshot, last-good result and backoff state. A React PWA shows the overview and the matchup detail. Setup is in [docs/SETUP.md](docs/SETUP.md).
 
 ```
 worker/
@@ -12,6 +12,7 @@ worker/
   src/durableObjects.ts   LeagueDO (per league), NflDO (global)
   src/snapshot.ts         freshness / last-good / backoff / coalescing (pure, tested)
   src/rooting.ts          cross-league rooting (pure; shared with the web app)
+  src/feed.ts             big-play feed: snapshot diffs + cross-league grouping (pure; shared)
   src/auth.ts             Access JWT verification (jose) + getCurrentUser
   src/config.ts           LEAGUES_JSON + ctx (scope, credsFor)
   src/nflState.ts         public NFL scoreboard → game state, kickoff-capped TTL
@@ -22,6 +23,7 @@ web/
   src/App.tsx             polling at server nextPollAt (TanStack Query), login, wake lock
   src/views/Overview.tsx  matchup cards
   src/views/Matchup.tsx   both lineups, swipe between matchups
+  src/views/Plays.tsx     big-play feed
   src/views/Rooting.tsx   who to root for/against across leagues (uses worker/src/rooting.ts)
 ```
 
@@ -42,7 +44,7 @@ web/
 
 | Route | Purpose |
 |---|---|
-| `GET /api/dashboard?week=` | One card per league (lineups included) plus `nextPollAt`. `&simulate=<leagueId>:<error\|never\|auth\|hang>` forces failure states for testing. |
+| `GET /api/dashboard?week=` | One card per league (lineups included), the merged play-by-play `feed`, and `nextPollAt`. `&simulate=<leagueId>:<error\|never\|auth\|hang>` forces failure states for testing. |
 | `GET /api/matchup/:provider/:leagueId?week=` | One card. |
 | `GET /api/rooting?week=` | Every player starting for or against me: per-league signed impact, net, swing left, conflicts. |
 | `GET /api/health` | Each league DO's state (last success, failCount, next retry, cache age) and NFL state. |
