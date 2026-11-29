@@ -1,5 +1,5 @@
 // Upstream fetch with a timeout and the plan's error classification (§3.3, §6).
-import { AdapterError } from './adapters/types';
+import { AdapterError } from './adapters/errors';
 
 export const BROWSER_UA =
   'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36';

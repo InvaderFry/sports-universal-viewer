@@ -85,7 +85,7 @@ function render(d) {
       <div class="right"><div class="team">${esc(op?.name ?? 'Bye')}</div><div class="pts">${op ? op.points.toFixed(2) : '–'}</div><div class="muted">proj ${op?.projected?.toFixed(1) ?? '–'}</div></div>
     </div>
     <div class="cols"><div>${sideTable(me, 'me')}</div><div>${sideTable(op, 'opp')}</div></div>
-    <p class="muted">fetched ${new Date(d.fetchedAt).toLocaleTimeString()} · ESPN live ${d.timings.live?.upstreamMs ?? '?'} ms · settings ${d.timings.settings?.cached ? 'cached' : (d.timings.settings?.upstreamMs ?? '?') + ' ms'} · schema ${d.schemaOk ? 'ok' : '<span class=err>MISMATCH</span>'}</p>`;
+    <p class="muted">fetched ${new Date(d.fetchedAt).toLocaleTimeString()} · ESPN live ${d.timings.live?.upstreamMs ?? '?'} ms · settings ${d.timings.settings?.cached ? 'cached' : (d.timings.settings?.upstreamMs ?? '?') + ' ms'}</p>`;
 }
 
 async function tick() {

@@ -1,5 +1,6 @@
 // Common data model (plan §5). Every adapter returns these shapes; the zod
-// schemas are the contract tests run against.
+// schemas are the contract tests run against. Runtime code must import only
+// TYPES from here (`import type`) so zod stays out of the Worker bundle.
 import { z } from 'zod';
 
 export const ProviderSchema = z.enum(['espn', 'sleeper', 'yahoo']);
@@ -129,17 +130,7 @@ export interface NflState {
 
 // ---- Adapter interface ----
 
-/** Thrown by adapters/clients; carries the plan's FetchError classification. */
-export class AdapterError extends Error {
-  constructor(
-    public readonly kind: Exclude<FetchError, null>,
-    message: string,
-    public readonly status?: number,
-  ) {
-    super(message);
-    this.name = 'AdapterError';
-  }
-}
+export { AdapterError } from './errors';
 
 export interface Adapter {
   provider: Provider;

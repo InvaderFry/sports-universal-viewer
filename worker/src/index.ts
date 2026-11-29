@@ -2,7 +2,8 @@
 // Routes under /api/* always run here, behind JWT verification; static files in
 // /public are served by the assets binding.
 import { Hono } from 'hono';
-import { AdapterError, MatchupSchema, type NflState } from './adapters/types';
+import { AdapterError } from './adapters/errors';
+import type { NflState } from './adapters/types';
 import { EspnClient, makeEspnAdapter, matchupPeriodFor, resolveMyTeamId, type EspnFetchTimings } from './adapters/espn';
 import { AuthError, getCurrentUser } from './auth';
 import { buildCtx, ConfigError, type Ctx } from './config';
@@ -80,7 +81,6 @@ app.get('/api/matchup/:provider/:leagueId', async (c) => {
 
   const nfl = await nflFor(week);
   const matchup = await makeEspnAdapter(client, creds.swid, timings).getMatchup(league, week, creds, nfl);
-  const check = MatchupSchema.safeParse(matchup);
   const ttl = freshnessTtlSeconds(nfl);
   c.header('Server-Timing', [
     timings.settings ? `espn-settings;dur=${timings.settings.upstreamMs};desc="${timings.settings.cached ? 'cached' : 'fetched'}"` : '',
@@ -91,8 +91,6 @@ app.get('/api/matchup/:provider/:leagueId', async (c) => {
     fetchedAt: new Date().toISOString(),
     nextPollAt: new Date(Date.now() + (ttl + 1) * 1000).toISOString(),
     timings,
-    schemaOk: check.success,
-    ...(check.success ? {} : { schemaIssues: check.error.issues.slice(0, 5) }),
     matchup,
   });
 });

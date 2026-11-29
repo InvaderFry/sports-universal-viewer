@@ -1,6 +1,7 @@
 // NFL game state from ESPN's public scoreboard (no auth). Feeds per-player
 // game status and the kickoff-capped idle TTL (plan §3.1).
-import { AdapterError, type NflGame, type NflState } from './adapters/types';
+import { AdapterError } from './adapters/errors';
+import type { NflGame, NflState } from './adapters/types';
 import { fetchJson } from './http';
 
 export const SCOREBOARD_URL = 'https://site.api.espn.com/apis/site/v2/sports/football/nfl/scoreboard';

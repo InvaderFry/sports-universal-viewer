@@ -8,6 +8,9 @@ compatibility_flags = ["nodejs_compat"]
 workers_dev = true
 # Preview URLs would be a second, unprotected hostname. Keep them off.
 preview_urls = false
+# Never delete variables added in the dashboard on deploy (they should be Secrets
+# anyway; this is a safety net).
+keep_vars = true
 
 # The Phase 0 page is bundled into the Worker as text (see src/index.ts), not
 # served via [assets]: the static-asset upload can't pass through the cloud

@@ -4,7 +4,8 @@
 // Structure:
 //   - pure functions (parse*/summarize*) : raw JSON + context → common model
 //   - EspnClient                          : HTTP + caching, no parsing logic
-import { AdapterError, type Adapter, type LeagueConfig, type Matchup, type NflState, type PlayerSlot, type TeamSide } from './types';
+import { AdapterError } from './errors';
+import type { Adapter, LeagueConfig, Matchup, NflState, PlayerSlot, TeamSide } from './types';
 import { gamesByTeamId } from '../nflState';
 import { fetchJson, type FetchJsonResult } from '../http';
 
