@@ -88,6 +88,31 @@ pnpm exec wrangler secret put LEAGUES_JSON
 
 ## 6. Local dev and fixtures
 
+### Tools (WSL / Linux / macOS)
+You need Node 22 and pnpm. Ubuntu's `apt` Node is too old (Vite 8 needs Node 20.19 or newer), so use nvm:
+
+```bash
+curl -o- https://raw.githubusercontent.com/nvm-sh/nvm/v0.40.3/install.sh | bash
+```
+
+Close and reopen the terminal, then:
+
+```bash
+nvm install 22
+```
+
+```bash
+corepack enable
+```
+
+`corepack` provides the exact pnpm version pinned in `package.json`; answer `Y` if it asks to download it. Then, in the repo:
+
+```bash
+pnpm install
+```
+
+### Local secrets
+
 ```bash
 cp worker/.dev.vars.example worker/.dev.vars
 ```
