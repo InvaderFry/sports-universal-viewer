@@ -316,6 +316,8 @@ export function parseEspnMatchup(
     opponent,
     status,
     margin: round2(me.points - (opponent?.points ?? 0)),
+    leagueName: summary.leagueName,
+    scoringLabel: summary.scoringLabel,
     ...(opponent && me.projected !== undefined && opponent.projected !== undefined
       ? { projectedMargin: round2(me.projected - opponent.projected) }
       : {}),

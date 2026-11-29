@@ -32,6 +32,30 @@ export function parseLeagues(json: string | undefined): LeagueConfig[] {
   return out.sort((a, b) => a.sortOrder - b.sortOrder);
 }
 
+/** ESPN's fantasy season is named after the year it starts (Sept); Jan–Jul belong to last year's. */
+export function defaultSeason(now = new Date()): number {
+  return now.getUTCMonth() < 7 ? now.getUTCFullYear() - 1 : now.getUTCFullYear();
+}
+
+/**
+ * The simple setup: LEAGUE_IDS = "467688, 1432513303". Team, league name and
+ * scoring are detected from ESPN (team via the SWID login cookie).
+ */
+export function parseLeagueIds(ids: string, season = defaultSeason()): LeagueConfig[] {
+  const list = ids.split(/[\s,;]+/).map((x) => x.trim()).filter(Boolean);
+  if (list.length === 0) throw new ConfigError('LEAGUE_IDS is empty');
+  const bad = list.find((x) => !/^\d{1,12}$/.test(x));
+  if (bad) throw new ConfigError(`LEAGUE_IDS: "${bad.slice(0, 20)}" is not a league ID (numbers only, e.g. 467688)`);
+  return [...new Set(list)].map((leagueId, i) => ({ provider: 'espn', leagueId, season, myTeamId: '', displayName: '', sortOrder: i + 1 }));
+}
+
+/** LEAGUES_JSON (full control) wins; otherwise LEAGUE_IDS (simple). */
+export function leaguesFromEnv(env: { LEAGUES_JSON?: string; LEAGUE_IDS?: string; SEASON?: string }): LeagueConfig[] {
+  if (env.LEAGUES_JSON) return parseLeagues(env.LEAGUES_JSON);
+  if (env.LEAGUE_IDS) return parseLeagueIds(env.LEAGUE_IDS, env.SEASON ? Number(env.SEASON) : undefined);
+  throw new ConfigError('No leagues configured: add a LEAGUE_IDS secret, e.g. "467688, 1432513303"');
+}
+
 export interface Ctx {
   userId: string;
   /** Cache-key scope (plan §2.5): `user:<id>` in v1. */
@@ -42,7 +66,7 @@ export interface Ctx {
 }
 
 export function buildCtx(user: CurrentUser, env: Env): Ctx {
-  const leagues = parseLeagues(env.LEAGUES_JSON);
+  const leagues = leaguesFromEnv(env);
   return {
     userId: user.userId,
     scope: `user:${user.userId}`,

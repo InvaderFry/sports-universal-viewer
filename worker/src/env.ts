@@ -11,6 +11,10 @@ export interface Env {
   ESPN_SWID?: string;
   ALLOWED_EMAIL?: string;
   LEAGUES_JSON?: string;
+  /** Simple setup: comma-separated ESPN league IDs (used when LEAGUES_JSON is absent). */
+  LEAGUE_IDS?: string;
+  /** Optional season override for LEAGUE_IDS (defaults to the current fantasy season). */
+  SEASON?: string;
   /** Optional override of the upstream timeout (ms). */
   UPSTREAM_TIMEOUT_MS?: string;
   /** Optional override of the per-league budget in /api/dashboard (ms). */

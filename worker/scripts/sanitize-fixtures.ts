@@ -6,7 +6,7 @@
 // Usage: pnpm sanitize:fixtures
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { parseLeagues } from '../src/config';
+import { leaguesFromEnv } from '../src/config';
 import { RAW_DIR, SANITIZED_DIR, readDevVars, trimScoreboard } from './lib';
 
 const GUID = /\{?[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\}?/gi;
@@ -18,7 +18,7 @@ if (!existsSync(RAW_DIR)) {
 }
 
 const vars = readDevVars();
-const order = vars.LEAGUES_JSON ? parseLeagues(vars.LEAGUES_JSON).map((l) => l.leagueId) : [];
+const order = vars.LEAGUES_JSON || vars.LEAGUE_IDS ? leaguesFromEnv(vars).map((l) => l.leagueId) : [];
 const leagueIds = readdirSync(RAW_DIR).filter((d) => statSync(join(RAW_DIR, d)).isDirectory());
 leagueIds.sort((a, b) => (order.indexOf(a) + 1 || 99) - (order.indexOf(b) + 1 || 99) || a.localeCompare(b));
 

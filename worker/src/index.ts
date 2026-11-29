@@ -53,7 +53,7 @@ function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
 function placeholderCard(league: LeagueConfig, error: 'timeout' | 'upstream'): CardResult {
   return {
     card: {
-      provider: league.provider, leagueId: league.leagueId, leagueName: league.displayName,
+      provider: league.provider, leagueId: league.leagueId, leagueName: league.displayName || `League ${league.leagueId}`,
       ...(league.scoringLabel ? { scoringLabel: league.scoringLabel } : {}),
       matchup: null, lastSuccessAt: null, stale: true, error, failCount: 1, nextRetryAt: new Date(Date.now() + 30_000).toISOString(),
     },
@@ -141,7 +141,7 @@ app.get('/api/matchup/:provider/:leagueId', async (c) => {
   const ctx = c.get('ctx');
   const { provider, leagueId } = c.req.param();
   const league = ctx.leagues.find((l) => l.provider === provider && l.leagueId === leagueId);
-  if (!league) return c.json({ error: 'not_found', detail: 'league not in LEAGUES_JSON' }, 404);
+  if (!league) return c.json({ error: 'not_found', detail: 'league not configured' }, 404);
   const r = await leagueCard(c.env, ctx, league, weekParam(c.req.query('week')));
   const now = Date.now();
   return c.json({ card: r.card, nextPollAt: new Date(computeNextPollAt([r], now)).toISOString(), generatedAt: new Date(now).toISOString() });

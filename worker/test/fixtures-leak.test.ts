@@ -28,6 +28,7 @@ function sensitiveStrings(): { secrets: string[]; names: string[]; ids: string[]
       if (l.displayName) names.add(l.displayName);
     }
   } catch {}
+  for (const id of (vars.LEAGUE_IDS ?? '').split(/[\s,;]+/).filter(Boolean)) ids.add(id);
   for (const f of walk(RAW_DIR).filter((f) => f.endsWith('settings.json'))) {
     const s = JSON.parse(readFileSync(f, 'utf8'));
     ids.add(String(s.id));

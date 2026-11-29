@@ -211,8 +211,8 @@ export class SnapshotService {
     const card: LeagueCard = {
       provider: req.league.provider,
       leagueId: req.league.leagueId,
-      leagueName: req.league.displayName,
-      ...(req.league.scoringLabel ? { scoringLabel: req.league.scoringLabel } : {}),
+      leagueName: req.league.displayName || last?.matchup.leagueName || `League ${req.league.leagueId}`,
+      ...((req.league.scoringLabel ?? last?.matchup.scoringLabel) ? { scoringLabel: req.league.scoringLabel ?? last?.matchup.scoringLabel } : {}),
       matchup: last?.matchup ?? null,
       lastSuccessAt: last?.lastSuccessAt ?? null,
       stale: override?.stale ?? (!last || now >= last.freshUntil || failing),

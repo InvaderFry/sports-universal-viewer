@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
-import { fetchDashboard, LoginRequired, relogin } from './api';
+import { fetchDashboard, LoginRequired, relogin, SetupNeeded } from './api';
 import { useHashRoute, useNow, useStoredState, useTheme, useWakeLock, type ThemeChoice } from './hooks';
 import { groupFeed } from '../../worker/src/feed';
 import { Overview, sortCards, type SortKey } from './views/Overview';
@@ -35,7 +35,7 @@ export function App() {
     // Poll when the server says to (plan §3.4); pauses while hidden, refetches on return.
     refetchInterval: (query) => {
       const d = query.state.data;
-      if (query.state.error instanceof LoginRequired) return false;
+      if (query.state.error instanceof LoginRequired || query.state.error instanceof SetupNeeded) return false;
       if (!d) return 30_000;
       return Math.max(15_000, Date.parse(d.nextPollAt) - Date.now());
     },
@@ -44,7 +44,7 @@ export function App() {
     refetchOnReconnect: 'always',
     staleTime: 10_000,
     placeholderData: keepPreviousData,
-    retry: (n, err) => !(err instanceof LoginRequired) && n < 1,
+    retry: (n, err) => !(err instanceof LoginRequired) && !(err instanceof SetupNeeded) && n < 1,
   });
 
   useEffect(() => {
@@ -153,7 +153,12 @@ export function App() {
           Your session ended. <button className="btn" onClick={relogin}>Log in again</button>
         </div>
       )}
-      {q.error && !(q.error instanceof LoginRequired) && (
+      {q.error instanceof SetupNeeded && (
+        <div className="banner banner-warn">
+          Setup isn't finished: {q.error.detail || 'a setting is missing'}. See "Part 7" of the setup guide (docs/SETUP-GUIDE.md), then reopen the app.
+        </div>
+      )}
+      {q.error && !(q.error instanceof LoginRequired) && !(q.error instanceof SetupNeeded) && (
         <div className="banner banner-warn">Can't reach the server ({String((q.error as Error).message)}). Showing the last data, retrying.</div>
       )}
 

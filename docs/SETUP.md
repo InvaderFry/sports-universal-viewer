@@ -1,4 +1,8 @@
-# Setup — Phase 0 (one-time, on your own machine)
+# Developer setup
+
+> Not a developer? Use the click-by-click [SETUP-GUIDE.md](SETUP-GUIDE.md) instead. It needs no command line.
+
+## Phase 0 (one-time, on your own machine)
 
 All of this is free (Workers Free + Zero Trust Free). Do the steps in order.
 **Step 4 (Access) must be done before step 5 puts real secrets in place.** The
@@ -77,7 +81,7 @@ pnpm exec wrangler secret put ESPN_SWID
 pnpm exec wrangler secret put LEAGUES_JSON
 ```
 
-`LEAGUES_JSON` is one line, e.g.
+Simplest: set `LEAGUE_IDS` to your league numbers (`467688, 1432513303`). Team, names and scoring are detected. For full control, use `LEAGUES_JSON` instead (it wins if both are set). It's one line, e.g.
 
 ```json
 [{"provider":"espn","leagueId":"123456","season":2026,"myTeamId":"","displayName":"Work league","sortOrder":1}]

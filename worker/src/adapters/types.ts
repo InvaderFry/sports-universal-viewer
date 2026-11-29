@@ -78,6 +78,10 @@ export const MatchupSchema = z.object({
   status: z.enum(['pre', 'live', 'final']),
   margin: z.number(),
   projectedMargin: z.number().optional(),
+  /** As named on the platform (used when the config gives no display name). */
+  leagueName: z.string().optional(),
+  /** Detected from the league's scoring settings, e.g. "Half PPR". */
+  scoringLabel: z.string().optional(),
 });
 export type Matchup = z.infer<typeof MatchupSchema>;
 

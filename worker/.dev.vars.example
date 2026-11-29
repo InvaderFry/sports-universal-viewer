@@ -5,8 +5,10 @@ ENV=dev
 ESPN_S2=paste-espn_s2-cookie-here
 ESPN_SWID={XXXXXXXX-XXXX-XXXX-XXXX-XXXXXXXXXXXX}
 ALLOWED_EMAIL=you@example.com
-# One line of JSON. myTeamId may be "" at first; the Phase 0 report lists teams.
-LEAGUES_JSON=[{"provider":"espn","leagueId":"123456","season":2026,"myTeamId":"1","displayName":"League A","scoringLabel":"Half PPR","sortOrder":1}]
+# Simple: your ESPN league IDs, comma-separated (team, names and scoring are detected).
+LEAGUE_IDS=123456, 7891011
+# Advanced (overrides LEAGUE_IDS): one line of JSON with names/team IDs/order.
+# LEAGUES_JSON=[{"provider":"espn","leagueId":"123456","season":2026,"myTeamId":"1","displayName":"League A","scoringLabel":"Half PPR","sortOrder":1}]
 # Only needed to test real JWT verification locally (dev bypass skips it on localhost):
 # ACCESS_TEAM=yourteam
 # ACCESS_AUD=your-aud-tag

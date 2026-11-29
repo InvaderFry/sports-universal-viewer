@@ -3,7 +3,7 @@
 All of my fantasy football matchups (ESPN first, then Sleeper and Yahoo) on one screen, with live scores.
 It runs on Cloudflare Workers Free with Durable Objects, behind Cloudflare Access. The build plan is [docs/PLAN.md](docs/PLAN.md) (v3.1).
 
-**Status: Phases 1–3 done** (personal v1, cross-league rooting view, big-play feed, historical weeks). The front Worker verifies the Access JWT. One Durable Object per league holds that league's snapshot, last-good result and backoff state. A React PWA shows the overview and the matchup detail. Setup is in [docs/SETUP.md](docs/SETUP.md).
+**Status: Phases 1–3 done** (personal v1, cross-league rooting view, big-play feed, historical weeks). The front Worker verifies the Access JWT. One Durable Object per league holds that league's snapshot, last-good result and backoff state. A React PWA shows the overview and the matchup detail. **Setting it up?** Follow the plain-language, click-by-click [docs/SETUP-GUIDE.md](docs/SETUP-GUIDE.md) (no command line needed). Developer setup and local tooling: [docs/SETUP.md](docs/SETUP.md).
 
 ```
 worker/
