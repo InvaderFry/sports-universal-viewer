@@ -18,6 +18,7 @@ export interface MatchupRecap {
   leadChanges: MarginChange[];
   biggestSwings: MarginChange[];
   finalMargin?: number;
+  weekFinalMargin?: number;
 }
 
 export const swingSize = (change: MarginChange): number => Math.abs(Math.round((change.to - change.from) * 100) / 100);
@@ -33,7 +34,8 @@ export function updateRecap(previous: Matchup | undefined, matchup: Matchup, sto
   const from = history?.latestMargin ?? before?.margin ?? matchup.margin;
   const to = matchup.margin;
   const finalMargin = matchup.status === 'final' ? to : matchup.status === 'unknown' ? history?.finalMargin : undefined;
-  if (from === to && finalMargin === history?.finalMargin) return history;
+  const weekFinalMargin = matchup.scoringPeriodComplete ? to : matchup.status === 'unknown' ? history?.weekFinalMargin : undefined;
+  if (from === to && finalMargin === history?.finalMargin && weekFinalMargin === history?.weekFinalMargin) return history;
 
   const lastLeader = history?.lastLeader ?? Math.sign(from);
   const leader = Math.sign(to);
@@ -53,5 +55,6 @@ export function updateRecap(previous: Matchup | undefined, matchup: Matchup, sto
     leadChanges: leadChanged ? [change, ...leadChanges].slice(0, 8) : leadChanges,
     biggestSwings: from !== to ? [change, ...biggestSwings].sort((a, b) => swingSize(b) - swingSize(a)).slice(0, 5) : biggestSwings,
     ...(finalMargin !== undefined ? { finalMargin } : {}),
+    ...(weekFinalMargin !== undefined ? { weekFinalMargin } : {}),
   };
 }

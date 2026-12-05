@@ -90,6 +90,7 @@ export class SnapshotService {
   private retries = new Map<string, RetryState>();
   private inflight = new Map<string, Promise<void>>();
   private feeds = new Map<string, FeedEvent[]>();
+  private recaps = new Map<string, Promise<MatchupRecap | undefined>>();
 
   constructor(private deps: SnapshotDeps) {}
 
@@ -103,6 +104,18 @@ export class SnapshotService {
   private async loadFeed(key: string): Promise<FeedEvent[]> {
     if (!this.feeds.has(key)) this.feeds.set(key, (await this.read<FeedEvent[]>('feed', key)) ?? []);
     return this.feeds.get(key)!;
+  }
+
+  private loadRecap(key: string): Promise<MatchupRecap | undefined> {
+    let recap = this.recaps.get(key);
+    if (!recap) {
+      recap = this.deps.store.get<MatchupRecap>(key).catch((err) => {
+        this.recaps.delete(key);
+        throw err;
+      });
+      this.recaps.set(key, recap);
+    }
+    return recap;
   }
 
   private key(season: number, week?: number) {
@@ -167,9 +180,10 @@ export class SnapshotService {
     const nflForParse: NflState = nfl ?? { season: req.league.season, seasonType: 2, week: req.week ?? 0, fetchedAt: new Date(now).toISOString(), games: [], anyLive: false, nextKickoff: null, stale: true };
     try {
       const matchup = await this.deps.fetchMatchup(req.league, req.week, nflForParse);
-      const finishedPastWeek = Boolean(req.week) && matchup.status === 'final' && nfl !== null && !nfl.anyLive && nfl.nextKickoff === null;
+      const finishedPastWeek = Boolean(req.week) && (matchup.status === 'final' || matchup.scoringPeriodComplete)
+        && nfl !== null && !nfl.stale && !nfl.anyLive && nfl.nextKickoff === null;
       const ttlS = finishedPastWeek ? FINAL_WEEK_TTL_S
-        : matchup.status === 'unknown' || !nfl || nfl.stale ? 30 : freshnessTtlSeconds(nfl, new Date(now));
+        : matchup.status === 'unknown' || matchup.nflStatusStale || !nfl || nfl.stale ? 60 : freshnessTtlSeconds(nfl, new Date(now));
       const done = this.deps.now();
       const prev = await this.loadLast(key);
       const last: LastGood = {
@@ -178,9 +192,12 @@ export class SnapshotService {
       };
       if (!req.week && matchup.opponent) {
         const recapKey = `recap:${this.key(req.league.season, matchup.scoringPeriodId)}`;
-        const stored = await this.deps.store.get<MatchupRecap>(recapKey);
+        const stored = await this.loadRecap(recapKey);
         const recap = updateRecap(prev?.matchup, matchup, stored, last.lastSuccessAt);
-        if (recap && recap !== stored) await this.deps.store.put(recapKey, recap);
+        if (recap && recap !== stored) {
+          await this.deps.store.put(recapKey, recap);
+          this.recaps.set(recapKey, Promise.resolve(recap));
+        }
       }
       await this.deps.store.put(`last:${key}`, last);
       this.last.set(key, last);
@@ -247,7 +264,7 @@ export class SnapshotService {
     const matchup = card.matchup;
     const recapWeek = req.week ?? matchup?.scoringPeriodId;
     const recap = recapWeek && (!matchup || matchup.opponent)
-      ? await this.deps.store.get<MatchupRecap>(`recap:${this.key(req.league.season, recapWeek)}`)
+      ? await this.loadRecap(`recap:${this.key(req.league.season, recapWeek)}`)
       : undefined;
     const myTeamId = matchup?.me.teamId || req.league.myTeamId;
     const ownsRecap = recap && (!myTeamId || recap.myTeamId === myTeamId)

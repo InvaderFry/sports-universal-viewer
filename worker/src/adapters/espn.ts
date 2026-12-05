@@ -268,7 +268,7 @@ function parseSide(side: any, ctx: { week: number; matchupWeeks: number[]; summa
 export function parseEspnMatchup(
   live: any,
   summary: EspnLeagueSummary,
-  opts: { myTeamId: string; scoringPeriodId: number; nfl: NflState },
+  opts: { myTeamId: string; scoringPeriodId: number; nfl: NflState; now?: number },
 ): Matchup {
   if (!Array.isArray(live?.schedule)) throw new AdapterError('parse', 'live: missing schedule[]');
   const week = opts.scoringPeriodId;
@@ -278,7 +278,7 @@ export function parseEspnMatchup(
     (m: any) => m.matchupPeriodId === mp && (String(m.home?.teamId) === opts.myTeamId || String(m.away?.teamId) === opts.myTeamId),
   );
   if (!entry) throw new AdapterError('parse', `no schedule entry for team ${opts.myTeamId} in matchup period ${mp}`);
-  const games = scoreboardAvailable(opts.nfl, summary.season, week) ? gamesByTeamId(opts.nfl) : null;
+  const games = scoreboardAvailable(opts.nfl, summary.season, week, opts.now ?? Date.now()) ? gamesByTeamId(opts.nfl) : null;
   const ctx = { week, matchupWeeks, summary, games };
   const iAmHome = String(entry.home?.teamId) === opts.myTeamId;
   const meRaw = iAmHome ? entry.home : entry.away;
@@ -302,7 +302,9 @@ export function parseEspnMatchup(
 
   const all = [...me.starters, ...(opponent?.starters ?? [])].filter((s) => s.player);
   const anyIn = all.some((s) => s.game?.state === 'in');
-  const allPost = all.every((s) => (s.game?.state ?? 'post') === 'post');
+  const allPost = all.length
+    ? all.every((s) => (s.game?.state ?? 'post') === 'post')
+    : opts.nfl.games.every((g) => g.state === 'post');
   const nonePlayed = all.every((s) => s.game?.state === 'pre');
   const lastWeek = weekIdx === matchupWeeks.length;
   const status: Matchup['status'] = games === null ? 'unknown' : anyIn ? 'live' : allPost && lastWeek ? 'final' : nonePlayed && weekIdx <= 1 ? 'pre' : 'live';
@@ -316,6 +318,8 @@ export function parseEspnMatchup(
     me,
     opponent,
     status,
+    ...(games && allPost && !lastWeek ? { scoringPeriodComplete: true as const } : {}),
+    ...(games && opts.nfl.stale ? { nflStatusStale: true as const } : {}),
     margin: round2(me.points - (opponent?.points ?? 0)),
     leagueName: summary.leagueName,
     scoringLabel: summary.scoringLabel,
@@ -325,8 +329,11 @@ export function parseEspnMatchup(
   };
 }
 
-function scoreboardAvailable(nfl: NflState, season: number, week: number): boolean {
-  return !nfl.stale && nfl.season === season && nfl.week === week && nfl.games.length > 0;
+const SCOREBOARD_FALLBACK_MAX_AGE_MS = 2 * 60_000;
+
+function scoreboardAvailable(nfl: NflState, season: number, week: number, now: number): boolean {
+  return nfl.season === season && nfl.week === week && nfl.games.length > 0 &&
+    (!nfl.stale || now - Date.parse(nfl.fetchedAt) <= SCOREBOARD_FALLBACK_MAX_AGE_MS);
 }
 
 // ---------- HTTP client ----------
@@ -450,11 +457,11 @@ export function makeEspnAdapter(
       const scoringPeriodId = week ?? summary.currentScoringPeriod;
       const mp = matchupPeriodFor(summary, scoringPeriodId);
       const myTeamId = resolveMyTeamId(summary, league.myTeamId, opts.swid);
-      const weekScoreboard = !nfl.stale && (nfl.week !== scoringPeriodId || nfl.season !== league.season)
+      const weekScoreboard = (!nfl.stale || nfl.games.length > 0) && (nfl.week !== scoringPeriodId || nfl.season !== league.season)
         ? opts.nflForWeek?.(scoringPeriodId, league.season).catch(() => nfl)
         : undefined;
       const [live, scoreboard] = await Promise.all([client.getLive(league, scoringPeriodId, mp, myTeamId, opts.timings), weekScoreboard]);
-      return parseEspnMatchup(live.json, summary, { myTeamId, scoringPeriodId, nfl: scoreboard ?? nfl });
+      return parseEspnMatchup(live.json, summary, { myTeamId, scoringPeriodId, nfl: scoreboard ?? nfl, now: now() });
     },
   };
 }

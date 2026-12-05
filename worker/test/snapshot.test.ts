@@ -74,6 +74,16 @@ describe('SnapshotService freshness (plan §3.1)', () => {
     expect((await t2.svc.getCard({ league })).freshUntil).toBe(T0 + 120_000);
   });
 
+  it('refreshes fantasy scores once a minute when the scoreboard refresh fails', async () => {
+    const t = setup({ nfl: { ...liveNfl, stale: true } });
+    expect((await t.svc.getCard({ league })).freshUntil).toBe(T0 + 60_000);
+    t.clock.advance(31);
+    expect((await t.svc.getCard({ league })).refreshed).toBe(false);
+    t.clock.advance(30);
+    expect((await t.svc.getCard({ league })).refreshed).toBe(true);
+    expect(t.calls()).toBe(2);
+  });
+
   it('coalesces concurrent requests (iPad + phone) into one upstream fetch', async () => {
     const t = setup();
     const rs = await Promise.all([t.svc.getCard({ league }), t.svc.getCard({ league }), t.svc.getCard({ league })]);

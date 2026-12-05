@@ -77,6 +77,8 @@ export const MatchupSchema = z.object({
   me: TeamSideSchema,
   opponent: TeamSideSchema.nullable(),
   status: z.enum(['pre', 'live', 'final', 'unknown']),
+  scoringPeriodComplete: z.literal(true).optional(),
+  nflStatusStale: z.literal(true).optional(),
   margin: z.number(),
   projectedMargin: z.number().optional(),
   /** As named on the platform (used when the config gives no display name). */

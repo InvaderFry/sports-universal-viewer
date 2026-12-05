@@ -102,6 +102,7 @@ export interface FeedEffect {
 export interface FeedPlay {
   id: string;
   at: string;
+  scoringPeriodId: number;
   playerId: string;
   name: string;
   position: string;
@@ -125,11 +126,11 @@ const CATCH_UP_MS = 5 * 60_000;
  */
 export function groupFeed(events: FeedEvent[], windowMs = 120_000): FeedPlay[] {
   const sorted = [...events].sort((a, b) => b.at.localeCompare(a.at));
-  const plays: (FeedPlay & { _t: number; week: number })[] = [];
+  const plays: (FeedPlay & { _t: number })[] = [];
   for (const e of sorted) {
     const t = Date.parse(e.at);
     const signed = r2(e.side === 'me' ? e.delta : -e.delta);
-    const g = plays.find((p) => p.week === e.scoringPeriodId && p.playerId === `${e.provider}:${e.playerId}` &&
+    const g = plays.find((p) => p.scoringPeriodId === e.scoringPeriodId && p.playerId === `${e.provider}:${e.playerId}` &&
       Math.abs(p._t - t) <= windowMs && !p.effects.some((x) => x.leagueId === e.leagueId));
     const effect: FeedEffect = {
       leagueId: e.leagueId,
@@ -149,7 +150,7 @@ export function groupFeed(events: FeedEvent[], windowMs = 120_000): FeedPlay[] {
     } else {
       plays.push({
         _t: t,
-        week: e.scoringPeriodId,
+        scoringPeriodId: e.scoringPeriodId,
         id: e.id,
         at: e.at,
         playerId: `${e.provider}:${e.playerId}`,
@@ -164,7 +165,7 @@ export function groupFeed(events: FeedEvent[], windowMs = 120_000): FeedPlay[] {
       });
     }
   }
-  return plays.map(({ _t, week, ...p }) => {
+  return plays.map(({ _t, ...p }) => {
     p.effects.sort((a, b) => (a.side === b.side ? a.leagueName.localeCompare(b.leagueName) : a.side === 'me' ? -1 : 1));
     return p;
   });

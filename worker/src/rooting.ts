@@ -34,6 +34,7 @@ export interface RootingImpact {
 
 export interface RootingPlayer {
   key: string; // provider:playerId
+  scoringPeriodId: number;
   name: string;
   position: string;
   nflTeam: string;
@@ -82,12 +83,14 @@ export function buildRooting(cards: LeagueCard[], week?: number): Rooting {
       for (const s of starters) {
         if (!s.player) continue;
         const key = `${card.provider}:${s.player.providerPlayerId}`;
+        const periodKey = `${m.scoringPeriodId}:${key}`;
         const sign = side === 'me' ? 1 : -1;
         const state = s.game?.state ?? s.gameStatus ?? 'bye';
-        let p = byKey.get(key);
+        let p = byKey.get(periodKey);
         if (!p) {
           p = {
             key,
+            scoringPeriodId: m.scoringPeriodId,
             name: s.player.name,
             position: s.player.position,
             nflTeam: s.player.nflTeam,
@@ -100,15 +103,15 @@ export function buildRooting(cards: LeagueCard[], week?: number): Rooting {
             swing: 0,
             conflicted: false,
           };
-          byKey.set(key, p);
-          gameAsOf.set(key, asOf);
-        } else if (asOf > (gameAsOf.get(key) ?? 0)) {
+          byKey.set(periodKey, p);
+          gameAsOf.set(periodKey, asOf);
+        } else if (asOf > (gameAsOf.get(periodKey) ?? 0)) {
           if (s.game) p.game = s.game;
           else delete p.game;
           p.state = state;
           if (s.player.injuryStatus) p.injuryStatus = s.player.injuryStatus;
           else delete p.injuryStatus;
-          gameAsOf.set(key, asOf);
+          gameAsOf.set(periodKey, asOf);
         }
         const rem = remainingProjection(s);
         p.impacts.push({

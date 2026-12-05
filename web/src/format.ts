@@ -51,6 +51,7 @@ export function gameText(s: PlayerSlot): string {
 }
 
 export function statusLabel(m: Matchup): string {
+  if (m.scoringPeriodComplete) return 'Between weeks';
   return { final: 'Final', live: 'Live', pre: 'Upcoming', unknown: 'Status unknown' }[m.status];
 }
 

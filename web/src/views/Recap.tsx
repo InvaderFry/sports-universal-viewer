@@ -27,7 +27,12 @@ function ChangeList({ heading, changes, lead }: { heading: string; changes: Marg
   );
 }
 
-export function Recap({ cards, recaps, week }: { cards: LeagueCard[]; recaps?: Record<string, MatchupRecap>; week?: number }) {
+export function Recap({ cards, recaps, week, currentWeek }: {
+  cards: LeagueCard[];
+  recaps?: Record<string, MatchupRecap>;
+  week?: number;
+  currentWeek?: number;
+}) {
   const matchups = cards.flatMap((card) => {
     const matchup = card.matchup && (!week || card.matchup.scoringPeriodId === week) ? card.matchup : null;
     const recap = recaps?.[card.leagueId];
@@ -42,10 +47,14 @@ export function Recap({ cards, recaps, week }: { cards: LeagueCard[]; recaps?: R
         {matchups.map(({ card, matchup, recap }) => {
           const finalMargin = matchup?.status === 'final' ? matchup.margin
             : !matchup || matchup.status === 'unknown' ? recap?.finalMargin : undefined;
-          const margin = finalMargin ?? matchup?.margin ?? recap?.latestMargin;
+          const weekFinalMargin = matchup?.scoringPeriodComplete ? matchup.margin
+            : !matchup || matchup.status === 'unknown' ? recap?.weekFinalMargin : undefined;
+          const margin = finalMargin ?? weekFinalMargin ?? matchup?.margin ?? recap?.latestMargin;
           if (margin === undefined) return null;
+          const scoringPeriod = matchup?.scoringPeriodId ?? recap?.week;
           const marginLabel = matchup?.status === 'final' ? 'Final margin'
             : finalMargin !== undefined ? 'Last confirmed final margin'
+            : weekFinalMargin !== undefined ? 'Week complete · matchup continues'
             : !matchup ? 'Last recorded margin'
             : matchup.status === 'unknown' ? 'Current margin · NFL status unknown' : 'Current margin';
           return (
@@ -53,6 +62,7 @@ export function Recap({ cards, recaps, week }: { cards: LeagueCard[]; recaps?: R
               <header className="card-head">
                 <h2>{matchup ? <a href={`#/m/${encodeURIComponent(card.leagueId)}`}>{card.leagueName}</a> : card.leagueName}</h2>
                 {card.stale && <span className="chip fresh-warn">Stale scores</span>}
+                {scoringPeriod && currentWeek && scoringPeriod !== currentWeek ? <span className="chip">Week {scoringPeriod}</span> : null}
                 {matchup?.roundLabel && <span className="chip chip-accent">{matchup.roundLabel}</span>}
               </header>
               <p className="muted game-day-teams">{matchup?.me.name ?? recap?.myTeamName} vs {matchup?.opponent?.name ?? recap?.opponentName}</p>

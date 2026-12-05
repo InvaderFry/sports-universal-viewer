@@ -19,7 +19,7 @@ const mem = (): KvStore => {
   return { get: async (k) => structuredClone(d.get(k)) as any, put: async (k, v) => void d.set(k, structuredClone(v)) };
 };
 const matchupFor = (week: number, mp = week): Matchup =>
-  parseEspnMatchup(syntheticLive(week, mp), summarizeLeagueSettings(syntheticSettings()), { myTeamId: '1', scoringPeriodId: week, nfl: liveNfl });
+  parseEspnMatchup(syntheticLive(week, mp), summarizeLeagueSettings(syntheticSettings()), { myTeamId: '1', scoringPeriodId: week, nfl: { ...liveNfl, week } });
 
 describe('#1 scoreboard outage does not block ESPN scores', () => {
   it('keeps the degraded fallback when the week-specific scoreboard also fails', async () => {

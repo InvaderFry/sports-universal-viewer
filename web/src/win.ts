@@ -8,7 +8,7 @@ function remainingStarters(starters: PlayerSlot[]): PlayerSlot[] {
 export function winScenarios(cards: LeagueCard[], week?: number) {
   const scenarios = cards.flatMap((card) => {
     const matchup = card.matchup;
-    if (!matchup?.opponent || matchup.status === 'final' || (week && matchup.scoringPeriodId !== week)) return [];
+    if (!matchup?.opponent || matchup.status === 'final' || matchup.scoringPeriodComplete || (week && matchup.scoringPeriodId !== week)) return [];
     const mine = remainingStarters(matchup.me.starters);
     const theirs = remainingStarters(matchup.opponent.starters);
     const starters = [...mine, ...theirs];

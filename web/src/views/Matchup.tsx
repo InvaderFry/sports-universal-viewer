@@ -98,6 +98,8 @@ export function MatchupView({ card, now, onBack, onPrev, onNext, week }: { card:
         <>
           {week && m.scoringPeriodId !== week ? <p className="fresh-warn">Showing week {m.scoringPeriodId} scores for this league.</p> : null}
           {m.status === 'unknown' && <p className="muted">NFL game status is unknown. Fantasy points are still available.</p>}
+          {m.nflStatusStale && <p className="fresh-warn">NFL game status is delayed. Showing the last available clocks.</p>}
+          {m.scoringPeriodComplete && <p className="muted">This week is complete. The matchup continues next week.</p>}
           <div className="scoreboard">
             <div className="sb-side">
               <div className="tname">{m.me.name}</div>

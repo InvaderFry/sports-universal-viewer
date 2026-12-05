@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import type { LeagueCard, LeagueConfig, Matchup, NflState, PlayerSlot } from '../src/adapters/types';
 import type { Env } from '../src/env';
 import app from '../src/index';
+import type { FeedEvent } from '../src/feed';
+import { updateRecap } from '../src/recap';
 import { buildRooting } from '../src/rooting';
 import { SnapshotService, type KvStore } from '../src/snapshot';
 import { winScenarios } from '../../web/src/win';
@@ -50,12 +52,65 @@ describe('Game-day views', () => {
     expect(r.missingLeagues).toEqual(['Old Week']);
     expect(r.players[0]).toMatchObject({ net: 5, impacts: [{ stale: true }] });
   });
+
+  it('keeps the same player in different weeks without netting those weeks together', () => {
+    const latest = card(matchup(5), { stale: true });
+    const earlier = card(matchup(9, 11), { leagueId: '2', leagueName: 'Old Week' });
+    const r = buildRooting([latest, earlier]);
+    expect(r.missingLeagues).toEqual([]);
+    expect(r.players).toHaveLength(2);
+    expect(r.players).toEqual(expect.arrayContaining([
+      expect.objectContaining({ scoringPeriodId: 11, net: 5, impacts: [expect.objectContaining({ leagueId: '2' })] }),
+      expect.objectContaining({ scoringPeriodId: 12, net: 5, impacts: [expect.objectContaining({ leagueId: '1' })] }),
+    ]));
+    expect(winScenarios([latest, earlier]).map((scenario) => scenario.card.leagueId)).toEqual(['1', '2']);
+  });
+
+  it('leaves a completed playoff week out of To Win and records its margin without declaring a winner', () => {
+    const firstWeek: Matchup = { ...matchup(7), matchupWeeks: [12, 13], scoringPeriodComplete: true };
+    const result = updateRecap(matchup(7), firstWeek, undefined, nfl.fetchedAt);
+    expect(result).toMatchObject({ weekFinalMargin: 7 });
+    expect(result?.finalMargin).toBeUndefined();
+    expect(winScenarios([card(firstWeek)])).toEqual([]);
+  });
+
+  it('returns each league’s current plays through the dashboard and filters explicit week requests', async () => {
+    const entries = [card(matchup(5)), card(matchup(9, 11), { leagueId: '2', leagueName: 'Old Week' })];
+    const namespace = {
+      idFromName: (name: string) => name.split(':').pop(),
+      get: (id: string) => ({
+        getCard: async () => {
+          const entry = entries.find((c) => c.leagueId === id)!;
+          const event: FeedEvent = {
+            id, provider: 'espn', leagueId: id, leagueName: entry.leagueName, playerId: '1', name: 'My QB', position: 'QB',
+            at: nfl.fetchedAt, sinceMs: 30_000, scoringPeriodId: entry.matchup!.scoringPeriodId, nflTeam: 'CIN',
+            side: 'me', slot: 'QB', delta: 5, points: 5, marginAfter: entry.matchup!.margin,
+          };
+          return { card: entry, feed: [event] };
+        },
+      }),
+    } as unknown as Env['LEAGUE'];
+    const env = {
+      ENV: 'dev', LEAGUES_JSON: JSON.stringify([league, { ...league, leagueId: '2' }]),
+      ESPN_S2: 'fixture', ESPN_SWID: '{fixture}', LEAGUE: namespace,
+    };
+    const get = async (query: string) => (await app.request(`http://localhost/api/dashboard${query}`, {}, env)).json();
+    expect(await get('')).toMatchObject({ nflWeek: 12, feed: [{ scoringPeriodId: 12 }, { scoringPeriodId: 11 }] });
+    expect(await get('?week=12')).toMatchObject({ nflWeek: 12, feed: [{ scoringPeriodId: 12 }] });
+  });
 });
 
 describe('Stored recap history', () => {
   it('records lead changes through ties, persists final margins, and survives week rollover', async () => {
     const map = new Map<string, unknown>();
-    const store: KvStore = { get: async <T>(key: string) => structuredClone(map.get(key)) as T | undefined, put: async (key, value) => { map.set(key, structuredClone(value)); } };
+    let recapReads = 0;
+    const store: KvStore = {
+      get: async <T>(key: string) => {
+        if (key.startsWith('recap:')) recapReads++;
+        return structuredClone(map.get(key)) as T | undefined;
+      },
+      put: async (key, value) => { map.set(key, structuredClone(value)); },
+    };
     let now = AT;
     let week = 12;
     let next = matchup(5);
@@ -64,7 +119,8 @@ describe('Stored recap history', () => {
       fetchMatchup: async () => next,
     });
     const svc = setup();
-    expect((await svc.getCard({ league })).recap).toBeUndefined();
+    const initial = await Promise.all([svc.getCard({ league }), svc.getCard({ league })]);
+    expect(initial.every(({ recap }) => recap === undefined)).toBe(true);
     next = matchup(0);
     now += 31_000;
     expect((await svc.getCard({ league })).recap?.leadChangeCount).toBe(0);
@@ -73,6 +129,7 @@ describe('Stored recap history', () => {
     expect((await svc.getCard({ league })).recap).toMatchObject({
       leadChangeCount: 1, finalMargin: -7, leadChanges: [{ from: 0, to: -7 }], biggestSwings: [{ from: 0, to: -7 }, { from: 5, to: 0 }],
     });
+    expect(recapReads).toBe(1);
     week = 13;
     next = matchup(4, 13);
     expect((await svc.getCard({ league })).recap).toBeUndefined();

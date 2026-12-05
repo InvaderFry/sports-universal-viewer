@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { test, expect } from '@playwright/test';
 import { parseEspnMatchup, summarizeLeagueSettings } from '../../worker/src/adapters/espn';
 import type { LeagueCard, Matchup } from '../../worker/src/adapters/types';
+import type { FeedEvent } from '../../worker/src/feed';
 import { parseScoreboard } from '../../worker/src/nflState';
 import type { MatchupRecap } from '../../worker/src/recap';
 import { syntheticLive, syntheticSettings } from '../../worker/test/synthetic';
@@ -49,7 +50,7 @@ test('polls at kickoff, pauses in the background, and refreshes on return', asyn
   await expect.poll(() => requests).toBe(3);
 });
 
-test('keeps a prior week out of Rooting and To Win, and opens its saved recap', async ({ page }) => {
+test('keeps each league’s week visible at rollover and opens a saved historical recap', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 810 });
   const recap: MatchupRecap = {
     week: 12, myTeamId: '1', myTeamName: 'Alpha', opponentId: '2', opponentName: 'Beta Bots',
@@ -66,19 +67,27 @@ test('keeps a prior week out of Rooting and To Win, and opens its saved recap', 
   });
   await page.goto('/');
   await expect(page.getByRole('combobox', { name: 'Week' })).toHaveValue('');
-  current = dashboard(13, [
-    { ...prior, stale: true },
-    card({ ...live, scoringPeriodId: 13, margin: -2.5 }, { leagueId: '2', leagueName: 'Away League', stale: true }),
-  ]);
+  const earlier = card({ ...live, margin: 7.25 });
+  const latest = card({ ...live, scoringPeriodId: 13, margin: -2.5 }, { leagueId: '2', leagueName: 'Away League', stale: true });
+  const feed = [earlier, latest].map<FeedEvent>((c) => ({
+    id: c.leagueId, at: now.toISOString(), sinceMs: 30_000, provider: 'espn', leagueId: c.leagueId,
+    leagueName: c.leagueName, scoringPeriodId: c.matchup!.scoringPeriodId, playerId: '1', name: 'My QB',
+    position: 'QB', nflTeam: 'CIN', side: 'me', slot: 'QB', delta: 4, points: 4, marginAfter: c.matchup!.margin,
+  }));
+  current = { ...dashboard(13, [earlier, latest]), feed };
   await page.getByRole('button', { name: 'Refresh now' }).click();
   await expect(page.getByText('Week 12 scores', { exact: true })).toBeVisible();
   await page.getByRole('link', { name: 'Rooting' }).click();
-  await expect(page.getByText('Missing: Home League.')).toBeVisible();
+  await expect(page.getByText(/for you in Home League/).first()).toBeVisible();
+  await expect(page.getByRole('main').getByText('Week 12', { exact: true }).first()).toBeVisible();
   await expect(page.getByText('Stale scores: Away League.')).toBeVisible();
+  await page.getByRole('link', { name: 'Plays' }).click();
+  await expect(page.locator('.play').filter({ hasText: 'My QB' })).toHaveCount(2);
+  await expect(page.locator('.play').filter({ hasText: 'Home League' }).getByText('Week 12', { exact: true })).toBeVisible();
   await page.getByRole('link', { name: 'To Win' }).click();
   await expect(page.getByText('2.51 net points', { exact: true })).toBeVisible();
-  await expect(page.getByRole('heading', { name: 'Your starters left' })).toBeVisible();
-  await expect(page.getByRole('link', { name: 'Home League', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: 'Your starters left' })).toHaveCount(2);
+  await expect(page.getByRole('link', { name: 'Home League', exact: true })).toBeVisible();
   await page.getByRole('link', { name: 'Recap' }).click();
   await page.getByRole('combobox', { name: 'Week' }).selectOption('12');
   await expect(page.getByText('Won by 7.25', { exact: true })).toBeVisible();
@@ -91,14 +100,19 @@ test('keeps a prior week out of Rooting and To Win, and opens its saved recap', 
 });
 
 test('keeps fantasy scores visible when NFL status is unknown and identifies missing ESPN settings', async ({ page }) => {
-  const unknown = parseEspnMatchup(syntheticLive(), summarizeLeagueSettings(syntheticSettings()), {
-    myTeamId: '1', scoringPeriodId: 12, nfl: { ...nfl, stale: true },
+  const staleMatchup = (age: number) => parseEspnMatchup(syntheticLive(), summarizeLeagueSettings(syntheticSettings()), {
+    myTeamId: '1', scoringPeriodId: 12, nfl: { ...nfl, stale: true }, now: now.getTime() + age,
   });
+  let matchup = staleMatchup(40_000);
   let configured = true;
   await page.route('**/api/dashboard', (route) => configured
-    ? route.fulfill({ json: dashboard(12, [card(unknown)]) })
+    ? route.fulfill({ json: dashboard(12, [card(matchup)]) })
     : route.fulfill({ status: 500, json: { error: 'config', detail: 'Missing ESPN credential settings: ESPN_S2' } }));
   await page.goto('/');
+  await expect(page.getByText('NFL status delayed', { exact: true })).toBeVisible();
+  await expect(page.getByText('Live', { exact: true })).toBeVisible();
+  matchup = staleMatchup(121_000);
+  await page.getByRole('button', { name: 'Refresh now' }).click();
   await expect(page.getByText('Status unknown', { exact: true })).toBeVisible();
   await expect(page.getByText('51.80', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Home League matchup details' }).click();
@@ -106,4 +120,18 @@ test('keeps fantasy scores visible when NFL status is unknown and identifies mis
   configured = false;
   await page.getByRole('button', { name: 'Refresh now' }).click();
   await expect(page.getByText(/Setup isn't finished.*ESPN_S2/)).toBeVisible();
+});
+
+test('shows a completed playoff week while the matchup is still open', async ({ page }) => {
+  const firstWeek = parseEspnMatchup(syntheticLive(15, 15), summarizeLeagueSettings(syntheticSettings({ twoWeekPlayoffs: true })), {
+    myTeamId: '1', scoringPeriodId: 15, nfl: { ...nfl, week: 15, games: nfl.games.map((game) => ({ ...game, state: 'post' })) },
+  });
+  await page.route('**/api/dashboard', (route) => route.fulfill({ json: dashboard(15, [card(firstWeek)]) }));
+  await page.goto('/');
+  await expect(page.getByText('Between weeks', { exact: true })).toBeVisible();
+  await page.getByRole('link', { name: 'To Win' }).click();
+  await expect(page.getByText('No unfinished head-to-head matchups to show.')).toBeVisible();
+  await page.getByRole('link', { name: 'Recap' }).click();
+  await expect(page.getByText('Week complete · matchup continues')).toBeVisible();
+  await expect(page.getByText('Up 13.80', { exact: true })).toBeVisible();
 });

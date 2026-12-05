@@ -16,7 +16,7 @@ function gameLine(p: RootingPlayer): string {
   return `${vs} · ${d.toLocaleDateString([], { weekday: 'short' })} ${d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`;
 }
 
-function Row({ p }: { p: RootingPlayer }) {
+function Row({ p, showWeek }: { p: RootingPlayer; showWeek: boolean }) {
   const live = p.state === 'in';
   return (
     <div className={`rt-row ${live ? 'rt-live' : ''} ${p.state === 'post' ? 'rt-done' : ''}`}>
@@ -24,6 +24,7 @@ function Row({ p }: { p: RootingPlayer }) {
         <div className="rt-who">
           <div className="rt-name">
             {p.name}
+            {showWeek && <span className="chip">Week {p.scoringPeriodId}</span>}
             {p.injuryStatus && <span className="inj" title={p.injuryStatus}>{injuryTag(p.injuryStatus)}</span>}
             {p.conflicted && <span className="chip chip-warn" title="Helps you in one league, hurts you in another">both sides</span>}
           </div>
@@ -54,11 +55,12 @@ function Row({ p }: { p: RootingPlayer }) {
   );
 }
 
-export function RootingView({ cards, week }: { cards: LeagueCard[]; week?: number }) {
+export function RootingView({ cards, week, currentWeek }: { cards: LeagueCard[]; week?: number; currentWeek?: number }) {
   const [filter, setFilter] = useStoredState<RootingFilter>('rooting-filter', 'remaining');
   const [sort, setSort] = useStoredState<RootingSort>('rooting-sort', 'swing');
   const rooting = useMemo(() => buildRooting(cards, week), [cards, week]);
   const shown = useMemo(() => sortRooting(filterRooting(rooting.players, filter), sort), [rooting, filter, sort]);
+  const delayed = cards.filter(({ matchup }) => matchup?.nflStatusStale && (!week || matchup.scoringPeriodId === week));
   const c = rooting.counts;
   const filters: [RootingFilter, string][] = [
     ['remaining', `To play ${rooting.players.filter((p) => p.state === 'pre' || p.state === 'in' || p.state === 'unknown').length}`],
@@ -73,6 +75,7 @@ export function RootingView({ cards, week }: { cards: LeagueCard[]; week?: numbe
         Rooting <b className="up">for {c.forMe}</b> and <b className="down">against {c.against}</b> players across {cards.length - rooting.missingLeagues.length} leagues.
         {rooting.missingLeagues.length > 0 && <span className="fresh-warn"> Missing: {rooting.missingLeagues.join(', ')}.</span>}
         {rooting.staleLeagues.length > 0 && <span className="fresh-warn"> Stale scores: {rooting.staleLeagues.join(', ')}.</span>}
+        {delayed.length > 0 && <span className="fresh-warn"> NFL game status delayed: {delayed.map((c) => c.leagueName).join(', ')}.</span>}
       </div>
       <div className="rt-controls">
         <div className="seg" role="tablist" aria-label="Filter players">
@@ -93,7 +96,7 @@ export function RootingView({ cards, week }: { cards: LeagueCard[]; week?: numbe
       ) : (
         <div className="rt-list">
           {shown.map((p) => (
-            <Row key={p.key} p={p} />
+            <Row key={`${p.scoringPeriodId}:${p.key}`} p={p} showWeek={Boolean(currentWeek && p.scoringPeriodId !== currentWeek)} />
           ))}
         </div>
       )}

@@ -20,14 +20,14 @@ function Starters({ heading, slots }: { heading: string; slots: PlayerSlot[] }) 
   );
 }
 
-export function ToWin({ cards, week }: { cards: LeagueCard[]; week?: number }) {
+export function ToWin({ cards, week, currentWeek }: { cards: LeagueCard[]; week?: number; currentWeek?: number }) {
   const scenarios = useMemo(() => winScenarios(cards, week), [cards, week]);
   const missing = cards.filter((c) => !c.matchup || (week && c.matchup.scoringPeriodId !== week));
   return (
     <>
       <h1 className="view-title">What do I need to win?</h1>
       {scenarios.length > 0 && <p className="muted">Unfinished matchups ranked by known projected points remaining on both sides.</p>}
-      {missing.length > 0 && <p className="fresh-warn">Scores unavailable for this week in {missing.map((c) => c.leagueName).join(', ')}.</p>}
+      {missing.length > 0 && <p className="fresh-warn">Scores unavailable in {missing.map((c) => c.leagueName).join(', ')}.</p>}
       {scenarios.length === 0 && <p className="muted">No unfinished head-to-head matchups to show.</p>}
       <div className="grid">
         {scenarios.map(({ card, matchup, mine, theirs, swing, pointsToLead, incompleteProjection }) => (
@@ -35,6 +35,8 @@ export function ToWin({ cards, week }: { cards: LeagueCard[]; week?: number }) {
             <header className="card-head">
               <h2><a href={`#/m/${encodeURIComponent(card.leagueId)}`}>{card.leagueName}</a></h2>
               {card.stale && <span className="chip fresh-warn">Stale scores</span>}
+              {currentWeek && matchup.scoringPeriodId !== currentWeek ? <span className="chip">Week {matchup.scoringPeriodId}</span> : null}
+              {matchup.nflStatusStale && <span className="chip fresh-warn">NFL status delayed</span>}
               {matchup.roundLabel && <span className="chip chip-accent">{matchup.roundLabel}</span>}
             </header>
             <div className={`margin ${matchup.margin > 0 ? 'up' : matchup.margin < 0 ? 'down' : ''}`}>{marginText(matchup.margin)}</div>

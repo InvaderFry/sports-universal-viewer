@@ -175,13 +175,13 @@ export function App() {
             ))}
           </div>
         ) : view === 'rooting' ? (
-          <RootingView cards={cards} week={shownWeek ?? undefined} />
+          <RootingView cards={cards} week={week} currentWeek={shownWeek ?? undefined} />
         ) : view === 'plays' ? (
-          <PlaysView feed={feed} now={now} pastWeek={pastWeek} />
+          <PlaysView feed={feed} now={now} pastWeek={pastWeek} currentWeek={shownWeek ?? undefined} />
         ) : view === 'to-win' ? (
-          <ToWin cards={cards} week={shownWeek ?? undefined} />
+          <ToWin cards={cards} week={week} currentWeek={shownWeek ?? undefined} />
         ) : view === 'recap' ? (
-          <Recap cards={cards} recaps={q.data?.recaps} week={shownWeek ?? undefined} />
+          <Recap cards={cards} recaps={q.data?.recaps} week={week} currentWeek={shownWeek ?? undefined} />
         ) : view === 'detail' ? (
           <MatchupView
             key={`${ordered[detailIdx].leagueId}:${ordered[detailIdx].matchup?.scoringPeriodId ?? ''}`}

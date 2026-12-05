@@ -37,6 +37,7 @@ export function MatchupCard({ card, now, onOpen, week, plays = [] }: { card: Lea
         {card.scoringLabel && <span className="chip">{card.scoringLabel}</span>}
         {m?.roundLabel && <span className="chip chip-accent">{m.roundLabel}</span>}
         {m && week && m.scoringPeriodId !== week ? <span className="chip fresh-warn">Week {m.scoringPeriodId} scores</span> : null}
+        {m?.nflStatusStale && <span className="chip fresh-warn">NFL status delayed</span>}
         {m && <span className={`status status-${m.status}`}>{statusLabel(m)}</span>}
       </div>
 

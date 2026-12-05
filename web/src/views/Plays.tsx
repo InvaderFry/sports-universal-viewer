@@ -12,13 +12,14 @@ function marginWords(m: number): string {
   return `now ${m > 0 ? 'up' : 'down'} ${one(m)}`;
 }
 
-function PlayRow({ p, now }: { p: FeedPlay; now: number }) {
+function PlayRow({ p, now, showWeek }: { p: FeedPlay; now: number; showWeek: boolean }) {
   return (
     <div className={`play ${p.net > 0.05 ? 'play-good' : p.net < -0.05 ? 'play-bad' : ''}`}>
       <div className="play-top">
         <div className="play-who">
           <div className="rt-name">
             {p.name}
+            {showWeek && <span className="chip">Week {p.scoringPeriodId}</span>}
             {p.catchUp && (
               <span className="chip" title="Seen after a gap (app or games idle), so this may combine several plays">
                 catch-up · {Math.round(p.sinceMs / 60_000)} min
@@ -48,7 +49,7 @@ function PlayRow({ p, now }: { p: FeedPlay; now: number }) {
   );
 }
 
-export function PlaysView({ feed, now, pastWeek }: { feed: FeedEvent[]; now: number; pastWeek: boolean }) {
+export function PlaysView({ feed, now, pastWeek, currentWeek }: { feed: FeedEvent[]; now: number; pastWeek: boolean; currentWeek?: number }) {
   const [filter, setFilter] = useStoredState<PlayFilter>('plays-filter', 'big');
   const plays = useMemo(() => groupFeed(feed), [feed]);
   const shown = plays.filter((p) =>
@@ -83,7 +84,7 @@ export function PlaysView({ feed, now, pastWeek }: { feed: FeedEvent[]; now: num
       ) : (
         <div className="play-list">
           {shown.map((p) => (
-            <PlayRow key={p.id} p={p} now={now} />
+            <PlayRow key={p.id} p={p} now={now} showWeek={Boolean(currentWeek && p.scoringPeriodId !== currentWeek)} />
           ))}
         </div>
       )}

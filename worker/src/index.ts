@@ -125,8 +125,9 @@ app.get('/api/dashboard', async (c) => {
     globalError: results.some((r) => r.card.error === 'auth') ? 'auth' : null,
     leagues: results.map((r) => r.card),
     // Per-player point changes from every league, newest first (grouped into plays client-side).
-    feed: results.flatMap((r) => r.feed.filter((event) => event.scoringPeriodId === nflWeek)).sort((a, b) => b.at.localeCompare(a.at)),
-    recaps: Object.fromEntries(results.flatMap((r) => r.recap?.week === nflWeek ? [[r.card.leagueId, r.recap]] : [])),
+    feed: results.flatMap((r) => week ? r.feed.filter((event) => event.scoringPeriodId === week) : r.feed)
+      .sort((a, b) => b.at.localeCompare(a.at)),
+    recaps: Object.fromEntries(results.flatMap((r) => r.recap && (!week || r.recap.week === week) ? [[r.card.leagueId, r.recap]] : [])),
     timings: Object.fromEntries(results.map((r) => [r.card.leagueId, { refreshed: r.refreshed, ...((r as any).timings ?? {}) }])),
   };
   return c.json(body);
@@ -141,7 +142,7 @@ app.get('/api/rooting', async (c) => {
   return c.json({
     generatedAt: new Date(now).toISOString(),
     nextPollAt: new Date(computeNextPollAt(results, now)).toISOString(),
-    ...buildRooting(results.map((r) => r.card), dashboardWeek(results, week)),
+    ...buildRooting(results.map((r) => r.card), week),
   });
 });
 
