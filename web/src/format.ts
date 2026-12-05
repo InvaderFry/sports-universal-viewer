@@ -42,7 +42,7 @@ export const errorText = (e: LeagueCard['error']) => (e ? ERR[e] ?? 'Error' : ''
 export function gameText(s: PlayerSlot): string {
   const g = s.game;
   if (!s.player) return '';
-  if (!g) return 'Bye';
+  if (!g) return s.gameStatus === 'unknown' ? 'Game status unknown' : 'Bye';
   const vs = `${g.homeAway === 'home' ? 'vs' : '@'} ${g.opponent}`;
   if (g.state === 'post') return `${vs} · Final`;
   if (g.state === 'in') return `${vs} · ${g.clock === 'Half' ? 'Half' : `Q${g.period ?? '?'} ${g.clock ?? ''}`}`;
@@ -51,7 +51,7 @@ export function gameText(s: PlayerSlot): string {
 }
 
 export function statusLabel(m: Matchup): string {
-  return m.status === 'final' ? 'Final' : m.status === 'live' ? 'Live' : 'Upcoming';
+  return { final: 'Final', live: 'Live', pre: 'Upcoming', unknown: 'Status unknown' }[m.status];
 }
 
 const INJURY: Record<string, string> = {

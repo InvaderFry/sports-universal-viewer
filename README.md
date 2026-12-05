@@ -3,7 +3,7 @@
 All of my fantasy football matchups (ESPN first, then Sleeper and Yahoo) on one screen, with live scores.
 It runs on Cloudflare Workers Free with Durable Objects, behind Cloudflare Access. The build plan is [docs/PLAN.md](docs/PLAN.md) (v3.1).
 
-**Status: Phases 1–3 done** (personal v1, cross-league rooting view, big-play feed, historical weeks). The front Worker verifies the Access JWT. One Durable Object per league holds that league's snapshot, last-good result and backoff state. A React PWA shows the overview and the matchup detail. **Setting it up?** Follow the plain-language, click-by-click [docs/SETUP-GUIDE.md](docs/SETUP-GUIDE.md) (no command line needed). Developer setup and local tooling: [docs/SETUP.md](docs/SETUP.md).
+**Status: Phases 1–3 done** (personal v1, cross-league rooting view, big-play feed, historical weeks). The front Worker verifies the Access JWT. One Durable Object per league holds its snapshot, last-good result, backoff state, and weekly recap history. The React PWA includes matchup details, a To Win view, and game-day recaps. **Setting it up?** Follow the click-by-click [setup guide](docs/SETUP-GUIDE.md). The [developer guide](docs/SETUP.md) covers local tooling.
 
 ```
 worker/
@@ -36,6 +36,7 @@ web/
 | `pnpm dev` | Runs the Worker locally (`wrangler dev`) on `http://localhost:8787`. Run `pnpm build` first. |
 | `pnpm dev:web` | Vite dev server with hot reload; `/api` is proxied to `pnpm dev`. |
 | `pnpm test` | Runs the unit and route tests and the fixture leak check. |
+| `pnpm test:e2e` | Runs the fixture-backed Chromium tests after `pnpm build`. Install Chromium first with `pnpm --filter web exec playwright install chromium`. |
 | `pnpm typecheck` | Type-checks the Worker, tests and scripts. |
 | `pnpm record:espn <leagueId\|all> [week] [--every s --count n]` | Records ESPN responses to `fixtures-raw/` (git-ignored). |
 | `pnpm sanitize:fixtures` | Anonymizes them into `worker/test/fixtures/espn/`. |
@@ -44,7 +45,7 @@ web/
 
 | Route | Purpose |
 |---|---|
-| `GET /api/dashboard?week=` | One card per league (lineups included), the merged play-by-play `feed`, and `nextPollAt`. `&simulate=<leagueId>:<error\|never\|auth\|hang>` forces failure states for testing. |
+| `GET /api/dashboard?week=` | One card per league (lineups included), the merged play-by-play `feed`, weekly `recaps` by league ID, and `nextPollAt`. `&simulate=<leagueId>:<error\|never\|auth\|hang>` forces failure states for testing. |
 | `GET /api/matchup/:provider/:leagueId?week=` | One card. |
 | `GET /api/rooting?week=` | Every player starting for or against me: per-league signed impact, net, swing left, conflicts. |
 | `GET /api/health` | Each league DO's state (last success, failCount, next retry, cache age) and NFL state. |

@@ -8,6 +8,7 @@
     "dev:web": "pnpm --filter web dev",
     "deploy": "pnpm build && pnpm --filter worker exec wrangler deploy",
     "test": "pnpm --filter worker test",
+    "test:e2e": "pnpm --filter web test:e2e",
     "typecheck": "pnpm --filter worker typecheck",
     "record:espn": "pnpm --filter worker record:espn",
     "sanitize:fixtures": "pnpm --filter worker sanitize:fixtures"

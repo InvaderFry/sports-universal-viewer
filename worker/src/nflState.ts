@@ -74,11 +74,12 @@ export function gamesByTeamId(nfl: NflState): Map<string, { game: NflGame; side:
 }
 
 /** Fetch NFL state (no caching here; the NFL Durable Object caches it). */
-export async function fetchNflState(opts: { week?: number; seasonType?: number; timeoutMs?: number; now?: () => number } = {}): Promise<NflState> {
+export async function fetchNflState(opts: { week?: number; season?: number; seasonType?: number; timeoutMs?: number; now?: () => number } = {}): Promise<NflState> {
   const url = new URL(SCOREBOARD_URL);
   if (opts.week) {
     url.searchParams.set('week', String(opts.week));
     url.searchParams.set('seasontype', String(opts.seasonType ?? (opts.week > 18 ? 3 : 2)));
+    if (opts.season) url.searchParams.set('dates', String(opts.season));
   }
   const { json } = await fetchJson(url.toString(), { timeoutMs: opts.timeoutMs ?? 6000 });
   return parseScoreboard(json, new Date((opts.now ?? Date.now)()));

@@ -160,7 +160,7 @@ function playerStat(player: any, week: number, source: 0 | 1): number | undefine
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
 
-function parseEntry(entry: any, week: number, games: ReturnType<typeof gamesByTeamId>): PlayerSlot & { _slotId: number } {
+function parseEntry(entry: any, week: number, games: ReturnType<typeof gamesByTeamId> | null): PlayerSlot & { _slotId: number } {
   const slotId = Number(entry.lineupSlotId);
   const pool = entry.playerPoolEntry;
   const p = pool?.player;
@@ -184,7 +184,8 @@ function parseEntry(entry: any, week: number, games: ReturnType<typeof gamesByTe
     points: round2(points),
     ...(projected !== undefined ? { projected: round2(projected) } : {}),
   };
-  const g = games.get(String(proTeamId));
+  if (!games && p && proTeamId) slot.gameStatus = 'unknown';
+  const g = games?.get(String(proTeamId));
   if (g) {
     const opp = g.side === 'home' ? g.game.away : g.game.home;
     slot.game = {
@@ -204,7 +205,7 @@ function parseEntry(entry: any, week: number, games: ReturnType<typeof gamesByTe
   return slot;
 }
 
-function parseSide(side: any, ctx: { week: number; matchupWeeks: number[]; summary: EspnLeagueSummary; games: ReturnType<typeof gamesByTeamId> }): TeamSide {
+function parseSide(side: any, ctx: { week: number; matchupWeeks: number[]; summary: EspnLeagueSummary; games: ReturnType<typeof gamesByTeamId> | null }): TeamSide {
   const teamId = String(side.teamId);
   const info = ctx.summary.teams.find((t) => t.teamId === teamId);
   const entries: any[] = side.rosterForCurrentScoringPeriod?.entries ?? [];
@@ -219,7 +220,7 @@ function parseSide(side: any, ctx: { week: number; matchupWeeks: number[]; summa
   let left = 0, playing = 0, done = 0;
   let projThisWeek = 0;
   for (const s of starters) {
-    if (!s.player) continue;
+    if (!s.player || s.gameStatus === 'unknown') continue;
     const st = s.game?.state ?? 'post';
     if (st === 'pre') left++;
     else if (st === 'in') playing++;
@@ -246,7 +247,7 @@ function parseSide(side: any, ctx: { week: number; matchupWeeks: number[]; summa
   }
 
   const espnProj = typeof side.totalProjectedPointsLive === 'number' ? side.totalProjectedPointsLive : undefined;
-  const projected = priorWeeks.length === 0 && espnProj !== undefined ? espnProj : priorPoints + projThisWeek;
+  const projected = priorWeeks.length === 0 && espnProj !== undefined ? espnProj : ctx.games ? priorPoints + projThisWeek : undefined;
 
   return {
     teamId,
@@ -254,7 +255,7 @@ function parseSide(side: any, ctx: { week: number; matchupWeeks: number[]; summa
     ...(info?.owner ? { owner: info.owner } : {}),
     points: round2(points),
     pointsThisWeek: round2(pointsThisWeek),
-    projected: round2(projected),
+    ...(projected !== undefined ? { projected: round2(projected) } : {}),
     startersLeft: left,
     startersPlaying: playing,
     startersDone: done,
@@ -277,7 +278,7 @@ export function parseEspnMatchup(
     (m: any) => m.matchupPeriodId === mp && (String(m.home?.teamId) === opts.myTeamId || String(m.away?.teamId) === opts.myTeamId),
   );
   if (!entry) throw new AdapterError('parse', `no schedule entry for team ${opts.myTeamId} in matchup period ${mp}`);
-  const games = gamesByTeamId(opts.nfl);
+  const games = scoreboardAvailable(opts.nfl, summary.season, week) ? gamesByTeamId(opts.nfl) : null;
   const ctx = { week, matchupWeeks, summary, games };
   const iAmHome = String(entry.home?.teamId) === opts.myTeamId;
   const meRaw = iAmHome ? entry.home : entry.away;
@@ -304,7 +305,7 @@ export function parseEspnMatchup(
   const allPost = all.every((s) => (s.game?.state ?? 'post') === 'post');
   const nonePlayed = all.every((s) => s.game?.state === 'pre');
   const lastWeek = weekIdx === matchupWeeks.length;
-  const status: Matchup['status'] = anyIn ? 'live' : allPost && lastWeek ? 'final' : nonePlayed && weekIdx <= 1 ? 'pre' : 'live';
+  const status: Matchup['status'] = games === null ? 'unknown' : anyIn ? 'live' : allPost && lastWeek ? 'final' : nonePlayed && weekIdx <= 1 ? 'pre' : 'live';
 
   return {
     scoringPeriodId: week,
@@ -322,6 +323,10 @@ export function parseEspnMatchup(
       ? { projectedMargin: round2(me.projected - opponent.projected) }
       : {}),
   };
+}
+
+function scoreboardAvailable(nfl: NflState, season: number, week: number): boolean {
+  return !nfl.stale && nfl.season === season && nfl.week === week && nfl.games.length > 0;
 }
 
 // ---------- HTTP client ----------
@@ -422,7 +427,7 @@ export function makeEspnAdapter(
     settingsStore?: SettingsStore;
     now?: () => number;
     /** NFL state for a specific week, when ESPN's week differs from the default scoreboard's. */
-    nflForWeek?: (week: number) => Promise<NflState>;
+    nflForWeek?: (week: number, season: number) => Promise<NflState>;
   } = {},
 ): Adapter {
   const now = opts.now ?? Date.now;
@@ -433,8 +438,9 @@ export function makeEspnAdapter(
       const cached = await opts.settingsStore?.get();
       let raw = cached?.raw;
       const age = cached ? t - cached.fetchedAt : Infinity;
-      const rolledOver = cached && nfl.week > Number(cached.raw?.scoringPeriodId ?? 0) && age > 5 * 60_000;
-      if (!cached || age > SETTINGS_TTL_MS || rolledOver) {
+      const rolledOver = cached && !nfl.stale && nfl.season === league.season
+        && nfl.week > Number(cached.raw?.scoringPeriodId ?? 0) && age > 5 * 60_000;
+      if (!cached || Number(raw?.seasonId) !== league.season || age > SETTINGS_TTL_MS || rolledOver) {
         raw = slimSettings(await client.fetchSettings(league, opts.timings));
         await opts.settingsStore?.put({ raw, fetchedAt: t });
       } else if (opts.timings) {
@@ -442,17 +448,13 @@ export function makeEspnAdapter(
       }
       const summary = summarizeLeagueSettings(raw);
       const scoringPeriodId = week ?? summary.currentScoringPeriod;
-      if (nfl.week !== scoringPeriodId && opts.nflForWeek) {
-        try {
-          nfl = await opts.nflForWeek(scoringPeriodId);
-        } catch {
-          // Scoreboard down: still load ESPN scores, just without game state.
-        }
-      }
       const mp = matchupPeriodFor(summary, scoringPeriodId);
       const myTeamId = resolveMyTeamId(summary, league.myTeamId, opts.swid);
-      const live = await client.getLive(league, scoringPeriodId, mp, myTeamId, opts.timings);
-      return parseEspnMatchup(live.json, summary, { myTeamId, scoringPeriodId, nfl });
+      const weekScoreboard = !nfl.stale && (nfl.week !== scoringPeriodId || nfl.season !== league.season)
+        ? opts.nflForWeek?.(scoringPeriodId, league.season).catch(() => nfl)
+        : undefined;
+      const [live, scoreboard] = await Promise.all([client.getLive(league, scoringPeriodId, mp, myTeamId, opts.timings), weekScoreboard]);
+      return parseEspnMatchup(live.json, summary, { myTeamId, scoringPeriodId, nfl: scoreboard ?? nfl });
     },
   };
 }

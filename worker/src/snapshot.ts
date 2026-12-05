@@ -13,6 +13,7 @@ import { AdapterError } from './adapters/errors';
 import type { FetchError, LeagueCard, LeagueConfig, Matchup, NflState } from './adapters/types';
 import { freshnessTtlSeconds } from './nflState';
 import { appendFeed, diffSnapshots, type FeedEvent } from './feed';
+import { updateRecap, type MatchupRecap } from './recap';
 
 export const BACKOFF_S = [30, 60, 120, 300];
 /** Finished past weeks only change with stat corrections: cache them much longer. */
@@ -30,6 +31,7 @@ export interface LastGood {
   lastSuccessAt: string;
   fetchedAt: number;
   freshUntil: number;
+  nflWeek?: number;
 }
 
 export interface RetryState {
@@ -64,12 +66,14 @@ export interface CardResult {
   refreshed: boolean;
   /** Recent per-player point changes in this league (newest first). */
   feed: FeedEvent[];
+  recap?: MatchupRecap;
 }
 
 export interface SnapshotDeps {
   store: KvStore;
   now: () => number;
-  getNfl: (week?: number) => Promise<NflState>;
+  getNfl: (week?: number, season?: number) => Promise<NflState>;
+  legacySeason?: () => Promise<number | undefined>;
   fetchMatchup: (league: LeagueConfig, week: number | undefined, nfl: NflState) => Promise<Matchup>;
   sleep?: (ms: number) => Promise<void>;
 }
@@ -89,22 +93,29 @@ export class SnapshotService {
 
   constructor(private deps: SnapshotDeps) {}
 
+  private async read<T>(prefix: string, key: string): Promise<T | undefined> {
+    const saved = await this.deps.store.get<T>(`${prefix}:${key}`);
+    if (saved !== undefined || !this.deps.legacySeason) return saved;
+    const [season, period] = key.split(':');
+    if (Number(season) === await this.deps.legacySeason()) return this.deps.store.get<T>(`${prefix}:${period}`);
+  }
+
   private async loadFeed(key: string): Promise<FeedEvent[]> {
-    if (!this.feeds.has(key)) this.feeds.set(key, (await this.deps.store.get<FeedEvent[]>(`feed:${key}`)) ?? []);
+    if (!this.feeds.has(key)) this.feeds.set(key, (await this.read<FeedEvent[]>('feed', key)) ?? []);
     return this.feeds.get(key)!;
   }
 
-  private key(week?: number) {
-    return week ? `w${week}` : 'current';
+  private key(season: number, week?: number) {
+    return `${season}:${week ? `w${week}` : 'current'}`;
   }
 
   private async loadLast(key: string): Promise<LastGood | null> {
-    if (!this.last.has(key)) this.last.set(key, (await this.deps.store.get<LastGood>(`last:${key}`)) ?? null);
+    if (!this.last.has(key)) this.last.set(key, (await this.read<LastGood>('last', key)) ?? null);
     return this.last.get(key) ?? null;
   }
 
   private async loadRetry(key: string): Promise<RetryState> {
-    if (!this.retries.has(key)) this.retries.set(key, (await this.deps.store.get<RetryState>(`retry:${key}`)) ?? { ...NO_RETRY });
+    if (!this.retries.has(key)) this.retries.set(key, (await this.read<RetryState>('retry', key)) ?? { ...NO_RETRY });
     return this.retries.get(key)!;
   }
 
@@ -115,18 +126,19 @@ export class SnapshotService {
 
   /** Last-good snapshot without fetching (used after a front-end timeout). */
   async peek(req: CardRequest): Promise<CardResult> {
-    const last = await this.loadLast(this.key(req.week));
-    const retry = await this.loadRetry(this.key(req.week));
-    const feed = await this.loadFeed(this.key(req.week));
+    const key = this.key(req.league.season, req.week);
+    const last = await this.loadLast(key);
+    const retry = await this.loadRetry(key);
+    const feed = await this.loadFeed(key);
     return this.result(req, last, retry, null, false, feed, { stale: true, error: 'timeout' });
   }
 
   async getCard(req: CardRequest): Promise<CardResult> {
-    const key = this.key(req.week);
+    const key = this.key(req.league.season, req.week);
     const now = this.deps.now();
     let nfl: NflState | null = null;
     try {
-      nfl = await this.deps.getNfl(req.week);
+      nfl = await this.deps.getNfl(req.week, req.week ? req.league.season : undefined);
     } catch {
       // NFL scoreboard down with no last-good: still try ESPN, just without game state.
     }
@@ -136,7 +148,9 @@ export class SnapshotService {
 
     if (req.simulate) return this.simulated(req, last, nfl, feed);
 
-    if (last && now < last.freshUntil) return this.result(req, last, retry.failCount ? { ...NO_RETRY } : retry, nfl, false, feed);
+    const nflRolledOver = !req.week && last && nfl && !nfl.stale && nfl.season === req.league.season
+      && nfl.week > (last.nflWeek ?? last.matchup.scoringPeriodId);
+    if (last && now < last.freshUntil && !nflRolledOver) return this.result(req, last, retry.failCount ? { ...NO_RETRY } : retry, nfl, false, feed);
     if (retry.nextRetryAt && now < retry.nextRetryAt) return this.result(req, last, retry, nfl, false, feed);
 
     let p = this.inflight.get(key);
@@ -150,16 +164,26 @@ export class SnapshotService {
 
   private async refresh(req: CardRequest, key: string, nfl: NflState | null): Promise<void> {
     const now = this.deps.now();
-    const nflForParse: NflState = nfl ?? { season: req.league.season, seasonType: 2, week: req.week ?? 0, fetchedAt: new Date(now).toISOString(), games: [], anyLive: false, nextKickoff: null };
+    const nflForParse: NflState = nfl ?? { season: req.league.season, seasonType: 2, week: req.week ?? 0, fetchedAt: new Date(now).toISOString(), games: [], anyLive: false, nextKickoff: null, stale: true };
     try {
       const matchup = await this.deps.fetchMatchup(req.league, req.week, nflForParse);
       const finishedPastWeek = Boolean(req.week) && matchup.status === 'final' && nfl !== null && !nfl.anyLive && nfl.nextKickoff === null;
-      const ttlS = finishedPastWeek ? FINAL_WEEK_TTL_S : nfl ? freshnessTtlSeconds(nfl, new Date(now)) : 60;
+      const ttlS = finishedPastWeek ? FINAL_WEEK_TTL_S
+        : matchup.status === 'unknown' || !nfl || nfl.stale ? 30 : freshnessTtlSeconds(nfl, new Date(now));
       const done = this.deps.now();
       const prev = await this.loadLast(key);
-      const last: LastGood = { matchup, lastSuccessAt: new Date(done).toISOString(), fetchedAt: done, freshUntil: done + ttlS * 1000 };
-      this.last.set(key, last);
+      const last: LastGood = {
+        matchup, lastSuccessAt: new Date(done).toISOString(), fetchedAt: done, freshUntil: done + ttlS * 1000,
+        ...(nfl && !nfl.stale && nfl.season === req.league.season ? { nflWeek: nfl.week } : {}),
+      };
+      if (!req.week && matchup.opponent) {
+        const recapKey = `recap:${this.key(req.league.season, matchup.scoringPeriodId)}`;
+        const stored = await this.deps.store.get<MatchupRecap>(recapKey);
+        const recap = updateRecap(prev?.matchup, matchup, stored, last.lastSuccessAt);
+        if (recap && recap !== stored) await this.deps.store.put(recapKey, recap);
+      }
       await this.deps.store.put(`last:${key}`, last);
+      this.last.set(key, last);
       const events = diffSnapshots(prev?.matchup, matchup, { league: req.league, at: done, sinceMs: prev ? done - prev.fetchedAt : 0 });
       const oldFeed = await this.loadFeed(key);
       // The 'current' key spans weeks: at rollover, drop last week's plays even though no new events exist yet.
@@ -197,7 +221,7 @@ export class SnapshotService {
     return this.result(req, req.simulate === 'never' ? null : last, retry, nfl, false, feed);
   }
 
-  private result(
+  private async result(
     req: CardRequest,
     last: LastGood | null,
     retry: RetryState,
@@ -205,7 +229,7 @@ export class SnapshotService {
     refreshed: boolean,
     feed: FeedEvent[],
     override?: { stale: boolean; error: Exclude<FetchError, null> },
-  ): CardResult {
+  ): Promise<CardResult> {
     const now = this.deps.now();
     const failing = retry.failCount > 0 && retry.lastError !== null;
     const card: LeagueCard = {
@@ -220,19 +244,30 @@ export class SnapshotService {
       failCount: retry.failCount,
       nextRetryAt: retry.nextRetryAt && failing ? new Date(retry.nextRetryAt).toISOString() : null,
     };
+    const matchup = card.matchup;
+    const recapWeek = req.week ?? matchup?.scoringPeriodId;
+    const recap = recapWeek && (!matchup || matchup.opponent)
+      ? await this.deps.store.get<MatchupRecap>(`recap:${this.key(req.league.season, recapWeek)}`)
+      : undefined;
+    const myTeamId = matchup?.me.teamId || req.league.myTeamId;
+    const ownsRecap = recap && (!myTeamId || recap.myTeamId === myTeamId)
+      && (!matchup || recap.opponentId === matchup.opponent?.teamId);
     return {
       card,
       freshUntil: last && !failing ? last.freshUntil : null,
       nextRetryAt: failing ? retry.nextRetryAt : null,
       nfl: nfl ? { week: nfl.week, anyLive: nfl.anyLive, nextKickoff: nfl.nextKickoff } : null,
       refreshed,
-      feed: (last ? feed.filter((e) => e.scoringPeriodId === last.matchup.scoringPeriodId) : feed).slice(0, FEED_PER_CARD),
+      feed: (last ? feed.filter((e) => e.scoringPeriodId === last.matchup.scoringPeriodId) : feed).slice(0, FEED_PER_CARD)
+        .map((event) => ({ ...event, leagueName: card.leagueName, scoringLabel: card.scoringLabel })),
+      ...(ownsRecap ? { recap } : {}),
     };
   }
 
-  async health() {
-    const retry = await this.loadRetry('current');
-    const last = await this.loadLast('current');
+  async health(season: number) {
+    const key = this.key(season);
+    const retry = await this.loadRetry(key);
+    const last = await this.loadLast(key);
     return {
       lastSuccessAt: last?.lastSuccessAt ?? null,
       freshUntil: last ? new Date(last.freshUntil).toISOString() : null,
@@ -249,11 +284,11 @@ export class NflCache {
   private inflight = new Map<string, Promise<NflState>>();
 
   constructor(
-    private deps: { store: KvStore; now: () => number; fetch: (week?: number) => Promise<NflState> },
+    private deps: { store: KvStore; now: () => number; fetch: (week?: number, season?: number) => Promise<NflState> },
   ) {}
 
-  async get(week?: number): Promise<NflState> {
-    const key = week ? `w${week}` : 'current';
+  async get(week?: number, season?: number): Promise<NflState> {
+    const key = week ? `${season ? `${season}:` : ''}w${week}` : 'current';
     const now = this.deps.now();
     let hit = this.mem.get(key);
     if (!hit) {
@@ -265,14 +300,14 @@ export class NflCache {
     if (!p) {
       p = (async () => {
         try {
-          const state = await this.deps.fetch(week);
+          const state = await this.deps.fetch(week, season);
           const t = this.deps.now();
           const entry = { state, freshUntil: t + freshnessTtlSeconds(state, new Date(t)) * 1000 };
           this.mem.set(key, entry);
           await this.deps.store.put(`nfl:${key}`, entry);
           return state;
         } catch (err) {
-          if (hit) return hit.state; // last-good beats nothing
+          if (hit) return { ...hit.state, stale: true };
           throw err;
         }
       })().finally(() => this.inflight.delete(key));

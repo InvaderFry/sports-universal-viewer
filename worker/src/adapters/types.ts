@@ -48,6 +48,7 @@ export const PlayerSlotSchema = z.object({
   points: z.number(),
   projected: z.number().optional(),
   game: GameSchema.optional(),
+  gameStatus: z.literal('unknown').optional(),
 });
 export type PlayerSlot = z.infer<typeof PlayerSlotSchema>;
 
@@ -75,7 +76,7 @@ export const MatchupSchema = z.object({
   roundLabel: z.string().optional(),
   me: TeamSideSchema,
   opponent: TeamSideSchema.nullable(),
-  status: z.enum(['pre', 'live', 'final']),
+  status: z.enum(['pre', 'live', 'final', 'unknown']),
   margin: z.number(),
   projectedMargin: z.number().optional(),
   /** As named on the platform (used when the config gives no display name). */
@@ -130,6 +131,7 @@ export interface NflState {
   games: NflGame[];
   anyLive: boolean;
   nextKickoff: string | null; // earliest 'pre' kickoff in the future
+  stale?: boolean; // last-good scoreboard returned after a failed refresh
 }
 
 // ---- Adapter interface ----

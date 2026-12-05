@@ -13,6 +13,8 @@ fixtures-raw/
 node_modules/
 dist/
 coverage/
+playwright-report/
+test-results/
 *.log
 .DS_Store
 worker/src/static.gen.ts

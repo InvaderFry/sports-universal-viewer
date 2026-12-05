@@ -1,0 +1,102 @@
+import { describe, expect, it } from 'vitest';
+import type { LeagueCard, LeagueConfig, Matchup, NflState, PlayerSlot } from '../src/adapters/types';
+import type { Env } from '../src/env';
+import app from '../src/index';
+import { buildRooting } from '../src/rooting';
+import { SnapshotService, type KvStore } from '../src/snapshot';
+import { winScenarios } from '../../web/src/win';
+
+const AT = Date.parse('2026-11-29T21:00:00Z');
+const league: LeagueConfig = { provider: 'espn', leagueId: '1', season: 2026, myTeamId: '1', displayName: 'Game Day', sortOrder: 1 };
+const player: PlayerSlot = {
+  slot: 'QB', points: 5, projected: 15,
+  player: { providerPlayerId: '1', name: 'My QB', position: 'QB', nflTeam: 'CIN' },
+  game: { nflGameId: '1', state: 'in', period: 3, clock: '15:00', opponent: 'BUF', homeAway: 'home', kickoff: new Date(AT).toISOString() },
+};
+
+function matchup(margin: number, week = 12, status: Matchup['status'] = 'live'): Matchup {
+  const side = { pointsThisWeek: 50, startersLeft: 0, startersPlaying: 1, startersDone: 0, starters: [player], bench: [] };
+  return {
+    scoringPeriodId: week, matchupPeriodId: week, matchupWeeks: [week], isPlayoff: false, status, margin,
+    me: { ...side, teamId: '1', name: 'My team', points: 50 + margin },
+    opponent: { ...side, teamId: '2', name: 'Opponent', points: 50, starters: [] },
+  };
+}
+
+const nfl: NflState = { season: 2026, seasonType: 2, week: 12, fetchedAt: new Date(AT).toISOString(), games: [], anyLive: true, nextKickoff: null };
+function card(m: Matchup, extra: Partial<LeagueCard> = {}): LeagueCard {
+  return {
+    provider: 'espn', leagueId: league.leagueId, leagueName: league.displayName, matchup: m,
+    lastSuccessAt: nfl.fetchedAt, stale: false, error: null, failCount: 0, nextRetryAt: null, ...extra,
+  };
+}
+
+describe('Game-day views', () => {
+  it('ranks unfinished matchups by remaining points and calculates the smallest lead', () => {
+    const down = matchup(-3.25);
+    const tied = matchup(0);
+    tied.me.starters = [{ ...player, projected: 5 }, { ...player, player: { ...player.player!, providerPlayerId: '2' }, game: undefined, gameStatus: 'unknown' }];
+    const scenarios = winScenarios([
+      card(tied, { leagueId: '2' }), card(down), card(matchup(10, 12, 'final')), card(matchup(10, 11)),
+    ], 12);
+    expect(scenarios.map((s) => s.card.leagueId)).toEqual(['1', '2']);
+    expect(scenarios[0]).toMatchObject({ swing: 7.5, pointsToLead: 3.26 });
+    expect(scenarios[1]).toMatchObject({ pointsToLead: 0.01, incompleteProjection: true });
+  });
+
+  it('marks same-week stale impacts and excludes a previous week from Rooting', () => {
+    const r = buildRooting([card(matchup(5), { stale: true }), card(matchup(9, 11), { leagueId: '2', leagueName: 'Old Week' })], 12);
+    expect(r.staleLeagues).toEqual(['Game Day']);
+    expect(r.missingLeagues).toEqual(['Old Week']);
+    expect(r.players[0]).toMatchObject({ net: 5, impacts: [{ stale: true }] });
+  });
+});
+
+describe('Stored recap history', () => {
+  it('records lead changes through ties, persists final margins, and survives week rollover', async () => {
+    const map = new Map<string, unknown>();
+    const store: KvStore = { get: async <T>(key: string) => structuredClone(map.get(key)) as T | undefined, put: async (key, value) => { map.set(key, structuredClone(value)); } };
+    let now = AT;
+    let week = 12;
+    let next = matchup(5);
+    const setup = () => new SnapshotService({
+      now: () => now, store, getNfl: async (requestedWeek) => ({ ...nfl, week: requestedWeek ?? week }),
+      fetchMatchup: async () => next,
+    });
+    const svc = setup();
+    expect((await svc.getCard({ league })).recap).toBeUndefined();
+    next = matchup(0);
+    now += 31_000;
+    expect((await svc.getCard({ league })).recap?.leadChangeCount).toBe(0);
+    next = matchup(-7, 12, 'final');
+    now += 31_000;
+    expect((await svc.getCard({ league })).recap).toMatchObject({
+      leadChangeCount: 1, finalMargin: -7, leadChanges: [{ from: 0, to: -7 }], biggestSwings: [{ from: 0, to: -7 }, { from: 5, to: 0 }],
+    });
+    week = 13;
+    next = matchup(4, 13);
+    expect((await svc.getCard({ league })).recap).toBeUndefined();
+    const offline = new SnapshotService({
+      store, now: () => now, getNfl: async () => nfl,
+      fetchMatchup: async () => { throw new Error('ESPN down'); },
+    });
+    expect(await offline.getCard({ league, week: 12 })).toMatchObject({ card: { matchup: null }, recap: { finalMargin: -7 } });
+    now += 31_000;
+    next = matchup(-7, 12, 'final');
+    const historical = await setup().getCard({ league, week: 12 });
+    expect(historical.recap).toMatchObject({ week: 12, finalMargin: -7, leadChangeCount: 1 });
+    expect((await setup().getCard({ league: { ...league, season: 2027 }, week: 12 })).recap).toBeUndefined();
+
+    const restarted = setup();
+    const namespace = {
+      idFromName: (name: string) => name,
+      get: () => ({ getCard: restarted.getCard.bind(restarted) }),
+    } as unknown as Env['LEAGUE'];
+    const response = await app.request('http://localhost/api/dashboard?week=12', {}, {
+      ENV: 'dev', LEAGUES_JSON: JSON.stringify([league]), ESPN_S2: 'fixture', ESPN_SWID: '{fixture}',
+      LEAGUE: namespace,
+    });
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ nflWeek: 12, recaps: { '1': { finalMargin: -7, leadChangeCount: 1 } } });
+  });
+});

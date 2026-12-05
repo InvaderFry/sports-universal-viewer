@@ -10,7 +10,7 @@
 import type { Game, LeagueCard, PlayerSlot } from './adapters/types';
 import { remainingProjection } from './gameClock';
 
-export type PlayerState = 'pre' | 'in' | 'post' | 'bye';
+export type PlayerState = 'pre' | 'in' | 'post' | 'bye' | 'unknown';
 
 export interface RootingImpact {
   provider: LeagueCard['provider'];
@@ -29,6 +29,7 @@ export interface RootingImpact {
   signedRemaining: number;
   /** My current margin in that matchup, for context ("this one is close"). */
   margin: number;
+  stale?: boolean;
 }
 
 export interface RootingPlayer {
@@ -55,22 +56,25 @@ export interface Rooting {
   counts: { forMe: number; against: number; conflicted: number; stillToPlay: number; playing: number };
   /** Leagues left out because they have no matchup data (or a bye). */
   missingLeagues: string[];
+  staleLeagues: string[];
 }
 
 const r2 = (n: number) => Math.round(n * 100) / 100;
 
-export function buildRooting(cards: LeagueCard[]): Rooting {
+export function buildRooting(cards: LeagueCard[], week?: number): Rooting {
   const byKey = new Map<string, RootingPlayer>();
   /** When each player's game info was observed: leagues refresh independently, so the freshest wins. */
   const gameAsOf = new Map<string, number>();
   const missing: string[] = [];
+  const stale: string[] = [];
 
   for (const card of cards) {
     const m = card.matchup;
-    if (!m) {
+    if (!m || (week && m.scoringPeriodId !== week)) {
       missing.push(card.leagueName);
       continue;
     }
+    if (card.stale) stale.push(card.leagueName);
     const asOf = card.lastSuccessAt ? Date.parse(card.lastSuccessAt) : 0;
     const sides: [PlayerSlot[], 'me' | 'opp'][] = [[m.me.starters, 'me']];
     if (m.opponent) sides.push([m.opponent.starters, 'opp']);
@@ -79,6 +83,7 @@ export function buildRooting(cards: LeagueCard[]): Rooting {
         if (!s.player) continue;
         const key = `${card.provider}:${s.player.providerPlayerId}`;
         const sign = side === 'me' ? 1 : -1;
+        const state = s.game?.state ?? s.gameStatus ?? 'bye';
         let p = byKey.get(key);
         if (!p) {
           p = {
@@ -88,7 +93,7 @@ export function buildRooting(cards: LeagueCard[]): Rooting {
             nflTeam: s.player.nflTeam,
             ...(s.player.injuryStatus ? { injuryStatus: s.player.injuryStatus } : {}),
             ...(s.game ? { game: s.game } : {}),
-            state: s.game ? s.game.state : 'bye',
+            state,
             impacts: [],
             net: 0,
             netRemaining: 0,
@@ -100,7 +105,7 @@ export function buildRooting(cards: LeagueCard[]): Rooting {
         } else if (asOf > (gameAsOf.get(key) ?? 0)) {
           if (s.game) p.game = s.game;
           else delete p.game;
-          p.state = s.game ? s.game.state : 'bye';
+          p.state = state;
           if (s.player.injuryStatus) p.injuryStatus = s.player.injuryStatus;
           else delete p.injuryStatus;
           gameAsOf.set(key, asOf);
@@ -118,6 +123,7 @@ export function buildRooting(cards: LeagueCard[]): Rooting {
           ...(s.projected !== undefined ? { projected: s.projected } : {}),
           signedRemaining: r2(sign * rem),
           margin: m.margin,
+          ...(card.stale ? { stale: true } : {}),
         });
       }
     }
@@ -142,12 +148,13 @@ export function buildRooting(cards: LeagueCard[]): Rooting {
       playing: players.filter((p) => p.state === 'in').length,
     },
     missingLeagues: missing,
+    staleLeagues: stale,
   };
 }
 
 export type RootingSort = 'swing' | 'net' | 'kickoff';
 
-const STATE_ORDER: Record<PlayerState, number> = { in: 0, pre: 1, post: 2, bye: 3 };
+const STATE_ORDER: Record<PlayerState, number> = { in: 0, pre: 1, unknown: 2, post: 3, bye: 4 };
 
 /**
  * swing   — most-swingy players still playing first (plan): live, then upcoming,
@@ -172,7 +179,7 @@ export type RootingFilter = 'all' | 'live' | 'remaining' | 'conflicts';
 
 export function filterRooting(players: RootingPlayer[], f: RootingFilter): RootingPlayer[] {
   if (f === 'live') return players.filter((p) => p.state === 'in');
-  if (f === 'remaining') return players.filter((p) => p.state === 'in' || p.state === 'pre');
+  if (f === 'remaining') return players.filter((p) => p.state === 'in' || p.state === 'pre' || p.state === 'unknown');
   if (f === 'conflicts') return players.filter((p) => p.conflicted);
   return players;
 }

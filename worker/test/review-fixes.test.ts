@@ -37,7 +37,10 @@ describe('#1 scoreboard outage does not block ESPN scores', () => {
     });
     const m = await adapter.getMatchup(league, undefined, null, fallback);
     expect(m.me.points).toBe(51.8);
+    expect(m.status).toBe('unknown');
     expect(m.me.starters.every((s) => s.game === undefined)).toBe(true);
+    expect(m.me.starters.every((s) => s.gameStatus === 'unknown')).toBe(true);
+    expect(m.me.startersDone).toBe(0);
   });
 });
 

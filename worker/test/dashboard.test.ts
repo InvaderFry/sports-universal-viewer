@@ -47,6 +47,14 @@ const get = async (e: Env, q = '') => {
 };
 
 describe('/api/dashboard', () => {
+  it.each(['ESPN_S2', 'ESPN_SWID'] as const)('names the missing %s secret in a setup error', async (secret) => {
+    const e = env({});
+    delete e[secret];
+    const { status, body } = await get(e);
+    expect(status).toBe(500);
+    expect(body).toEqual({ error: 'config', detail: expect.stringContaining(secret) });
+  });
+
   it('returns one card per configured league and a nextPollAt, matching the contract', async () => {
     const { status, body } = await get(env({}));
     expect(status).toBe(200);

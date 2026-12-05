@@ -31,10 +31,12 @@ export class LeagueDO extends DurableObject<Env> {
     super(ctx, env);
     const store = kv(ctx.storage);
     const nfl = () => this.env.NFL.get(this.env.NFL.idFromName('global'));
+    let legacySeason: Promise<number | undefined> | undefined;
     this.svc = new SnapshotService({
       store,
       now: Date.now,
-      getNfl: (week) => nfl().state(week) as Promise<NflState>,
+      getNfl: (week, season) => nfl().state(week, season) as Promise<NflState>,
+      legacySeason: () => legacySeason ??= store.get<{ raw?: { seasonId?: number } }>('settings').then((settings) => settings?.raw?.seasonId),
       fetchMatchup: async (league: LeagueConfig, week, nflState) => {
         const r = this.req!;
         const timings: EspnFetchTimings = {};
@@ -42,8 +44,11 @@ export class LeagueDO extends DurableObject<Env> {
         const adapter = makeEspnAdapter(new EspnClient(r.creds, { timeoutMs: r.timeoutMs }), {
           swid: r.creds.swid,
           timings,
-          settingsStore: { get: () => store.get('settings'), put: (v) => store.put('settings', v) },
-          nflForWeek: (w) => nfl().state(w) as Promise<NflState>,
+          settingsStore: {
+            get: async () => (await store.get(`settings:${league.season}`)) ?? (await store.get('settings')),
+            put: (v) => store.put(`settings:${league.season}`, v),
+          },
+          nflForWeek: (w, season) => nfl().state(w, season) as Promise<NflState>,
         });
         return adapter.getMatchup(league, week, r.creds, nflState);
       },
@@ -61,8 +66,8 @@ export class LeagueDO extends DurableObject<Env> {
     return this.svc.peek(req);
   }
 
-  async health() {
-    return this.svc.health();
+  async health(season: number) {
+    return this.svc.health(season);
   }
 }
 
@@ -71,11 +76,11 @@ export class NflDO extends DurableObject<Env> {
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
-    this.cache = new NflCache({ store: kv(ctx.storage), now: Date.now, fetch: (week) => fetchNflState({ week }) });
+    this.cache = new NflCache({ store: kv(ctx.storage), now: Date.now, fetch: (week, season) => fetchNflState({ week, season, timeoutMs: 2500 }) });
   }
 
-  async state(week?: number): Promise<NflState> {
-    return this.cache.get(week);
+  async state(week?: number, season?: number): Promise<NflState> {
+    return this.cache.get(week, season);
   }
 
   async health() {

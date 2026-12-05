@@ -48,7 +48,7 @@ function Rows({ mine, theirs }: { mine: PlayerSlot[]; theirs: PlayerSlot[] }) {
   );
 }
 
-export function MatchupView({ card, now, onBack, onPrev, onNext }: { card: LeagueCard; now: number; onBack: () => void; onPrev?: () => void; onNext?: () => void }) {
+export function MatchupView({ card, now, onBack, onPrev, onNext, week }: { card: LeagueCard; now: number; onBack: () => void; onPrev?: () => void; onNext?: () => void; week?: number }) {
   const m = card.matchup;
   const touch = useRef<{ x: number; y: number } | null>(null);
 
@@ -96,13 +96,15 @@ export function MatchupView({ card, now, onBack, onPrev, onNext }: { card: Leagu
         <p className="muted">No data for this league yet.</p>
       ) : (
         <>
+          {week && m.scoringPeriodId !== week ? <p className="fresh-warn">Showing week {m.scoringPeriodId} scores for this league.</p> : null}
+          {m.status === 'unknown' && <p className="muted">NFL game status is unknown. Fantasy points are still available.</p>}
           <div className="scoreboard">
             <div className="sb-side">
               <div className="tname">{m.me.name}</div>
               <div className="score big">
                 {pts(m.me.points)} <Delta value={m.me.points} />
               </div>
-              <div className="muted">proj {m.me.projected?.toFixed(1) ?? '–'} · {m.me.startersLeft} left · {m.me.startersPlaying} playing</div>
+              <div className="muted">proj {m.me.projected?.toFixed(1) ?? '–'}{m.status !== 'unknown' && ` · ${m.me.startersLeft} left · ${m.me.startersPlaying} playing`}</div>
             </div>
             <div className="sb-mid">
               <div className={`margin ${m.margin > 0.005 ? 'up' : m.margin < -0.005 ? 'down' : ''}`}>{m.opponent ? marginText(m.margin) : 'Bye'}</div>
@@ -113,7 +115,7 @@ export function MatchupView({ card, now, onBack, onPrev, onNext }: { card: Leagu
               <div className="score big">
                 {m.opponent && <Delta value={m.opponent.points} invert />} {m.opponent ? pts(m.opponent.points) : '–'}
               </div>
-              {m.opponent && <div className="muted">proj {m.opponent.projected?.toFixed(1) ?? '–'} · {m.opponent.startersLeft} left · {m.opponent.startersPlaying} playing</div>}
+              {m.opponent && <div className="muted">proj {m.opponent.projected?.toFixed(1) ?? '–'}{m.status !== 'unknown' && ` · ${m.opponent.startersLeft} left · ${m.opponent.startersPlaying} playing`}</div>}
             </div>
           </div>
           {m.matchupWeeks.length > 1 && (
