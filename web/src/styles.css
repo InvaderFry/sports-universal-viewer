@@ -111,6 +111,7 @@ select, .btn {
 .status { margin-left: auto; font-size: 12px; font-weight: 600; color: var(--muted); }
 .status-live { color: var(--up); }
 .status-live::before { content: '● '; }
+.status-unknown { color: var(--warn); }
 
 .margin { font-size: 30px; font-weight: 750; letter-spacing: -0.02em; line-height: 1.1; margin-top: 4px; }
 .margin.up { color: var(--up); }
@@ -155,7 +156,6 @@ select, .btn {
 
 .week-select { font-weight: 700; font-size: 16px; padding: 4px 8px; min-height: 34px; }
 .banner-info { background: color-mix(in srgb, var(--accent) 12%, transparent); color: var(--accent); }
-main.loading-week { opacity: 0.55; transition: opacity 0.2s; }
 
 /* Plays */
 .play-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 420px), 1fr)); gap: 10px; }
@@ -240,13 +240,27 @@ main.loading-week { opacity: 0.55; transition: opacity 0.2s; }
 .bench { margin-top: 14px; }
 .bench summary { cursor: pointer; color: var(--muted); font-size: 13px; text-transform: uppercase; letter-spacing: 0.06em; margin-bottom: 6px; }
 
+.view-title { font-size: 24px; margin: 0 0 6px; }
+.game-day-card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 14px 16px; min-width: 0; overflow-wrap: anywhere; }
+.game-day-card h2 { font-size: 17px; margin: 0; }
+.game-day-card h2 a { color: var(--text); text-underline-offset: 3px; }
+.game-day-card > .muted { margin: 5px 0 12px; }
+.game-day-card .game-day-teams { margin-bottom: 8px; }
+.game-day-target { margin: 8px 0 4px; }
+.game-day-columns { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; border-top: 1px solid var(--line); margin-top: 12px; padding-top: 12px; }
+.game-day-columns h3 { font-size: 13px; margin: 0 0 6px; }
+.game-day-list { list-style: none; padding: 0; margin: 0; font-size: 13px; }
+.game-day-list li + li { margin-top: 7px; }
+.game-day-columns p { margin: 0; font-size: 13px; }
+
 @media (max-width: 560px) {
   .hide-sm { display: none !important; }
   .show-sm { display: flex; }
   .top { flex-wrap: nowrap; }
   .controls { flex-wrap: nowrap; gap: 6px; }
   .sort select { min-height: 32px; font-size: 14px; }
-  .tab { padding: 8px 10px; }
+  .tabs { flex-wrap: wrap; }
+  .tab { padding: 8px 7px; }
   .week-select { max-width: 104px; font-size: 15px; }
   .controls .btn { padding: 4px 7px; }
   .brand { font-size: 16px; white-space: nowrap; }

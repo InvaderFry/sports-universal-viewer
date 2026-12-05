@@ -82,7 +82,7 @@ describe('parseEspnMatchup — regular season, live', () => {
 describe('parseEspnMatchup — two-week playoff round', () => {
   const summary = summarizeLeagueSettings(syntheticSettings({ twoWeekPlayoffs: true }));
   const live = syntheticLive(16, 15, { prior: { me: 100, opp: 120 } });
-  const m = parseEspnMatchup(live, summary, { myTeamId: '1', scoringPeriodId: 16, nfl });
+  const m = parseEspnMatchup(live, summary, { myTeamId: '1', scoringPeriodId: 16, nfl: { ...nfl, week: 16 } });
 
   it('labels the round and selects by matchup period, not week', () => {
     expect(MatchupSchema.safeParse(m).success).toBe(true);
@@ -98,6 +98,26 @@ describe('parseEspnMatchup — two-week playoff round', () => {
     // Projection = prior weeks + this week's remaining projection (computed, not ESPN's single-week number).
     expect(m.me.projected).toBeGreaterThan(151.8);
   });
+
+  it('marks the first scoring week complete while the playoff matchup continues', () => {
+    const games = nfl.games.map((game) => ({ ...game, state: 'post' as const }));
+    const parsed = parseEspnMatchup(syntheticLive(15, 15), summary, {
+      myTeamId: '1', scoringPeriodId: 15, nfl: { ...nfl, week: 15, games, anyLive: false, nextKickoff: null },
+    });
+    expect(parsed).toMatchObject({ status: 'live', scoringPeriodComplete: true, margin: 13.8 });
+  });
+});
+
+it('keeps a recent matching scoreboard through a missed refresh and expires old clocks', () => {
+  const at = Date.parse(nfl.fetchedAt);
+  const summary = summarizeLeagueSettings(syntheticSettings());
+  const options = { myTeamId: '1', scoringPeriodId: 12, nfl: { ...nfl, stale: true } };
+  const recent = parseEspnMatchup(syntheticLive(), summary, { ...options, now: at + 40_000 });
+  expect(recent).toMatchObject({ status: 'live', nflStatusStale: true, me: { startersPlaying: 3, startersLeft: 2 } });
+  const expired = parseEspnMatchup(syntheticLive(), summary, { ...options, now: at + 121_000 });
+  expect(expired).toMatchObject({ status: 'unknown', me: { points: 51.8, startersPlaying: 0 } });
+  const wrongWeek = parseEspnMatchup(syntheticLive(), summary, { ...options, nfl: { ...options.nfl, week: 11 }, now: at + 40_000 });
+  expect(wrongWeek.status).toBe('unknown');
 });
 
 describe('playoff formats seen in the real leagues', () => {
@@ -116,11 +136,11 @@ describe('playoff formats seen in the real leagues', () => {
     expect(summary.playoff.lengthByRound).toEqual({ '1': 1, '2': 2 });
   });
   it('labels semifinal and both weeks of a two-week final', () => {
-    const semi = parseEspnMatchup(syntheticLive(15, 15), summary, { myTeamId: '1', scoringPeriodId: 15, nfl });
+    const semi = parseEspnMatchup(syntheticLive(15, 15), summary, { myTeamId: '1', scoringPeriodId: 15, nfl: { ...nfl, week: 15 } });
     expect(semi.roundLabel).toBe('Semifinal');
-    const f1 = parseEspnMatchup(syntheticLive(16, 16), summary, { myTeamId: '1', scoringPeriodId: 16, nfl });
+    const f1 = parseEspnMatchup(syntheticLive(16, 16), summary, { myTeamId: '1', scoringPeriodId: 16, nfl: { ...nfl, week: 16 } });
     expect(f1).toMatchObject({ matchupPeriodId: 16, matchupWeeks: [16, 17], roundLabel: 'Final, week 1 of 2', status: 'live' });
-    const f2 = parseEspnMatchup(syntheticLive(17, 16, { prior: { me: 90, opp: 80 } }), summary, { myTeamId: '1', scoringPeriodId: 17, nfl });
+    const f2 = parseEspnMatchup(syntheticLive(17, 16, { prior: { me: 90, opp: 80 } }), summary, { myTeamId: '1', scoringPeriodId: 17, nfl: { ...nfl, week: 17 } });
     expect(f2.roundLabel).toBe('Final, week 2 of 2');
     expect(f2.me.points).toBe(141.8);
     expect(f2.margin).toBe(23.8);

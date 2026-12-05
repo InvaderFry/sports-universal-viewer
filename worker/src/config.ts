@@ -73,7 +73,10 @@ export function buildCtx(user: CurrentUser, env: Env): Ctx {
     leagues,
     credsFor(provider: Provider): any {
       if (provider === 'espn') {
-        if (!env.ESPN_S2 || !env.ESPN_SWID) throw new ConfigError('ESPN_S2 / ESPN_SWID secrets not set');
+        if (!env.ESPN_S2 || !env.ESPN_SWID) {
+          const missing = [!env.ESPN_S2 && 'ESPN_S2', !env.ESPN_SWID && 'ESPN_SWID'].filter(Boolean);
+          throw new ConfigError(`Missing ESPN credential settings: ${missing.join(', ')}`);
+        }
         return { espnS2: env.ESPN_S2, swid: env.ESPN_SWID } satisfies EspnCreds;
       }
       throw new ConfigError(`provider ${provider} not supported yet`);

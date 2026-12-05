@@ -11,6 +11,7 @@ import type { Env } from './env';
 import { computeNextPollAt, type CardResult, type Simulate } from './snapshot';
 import { buildRooting } from './rooting';
 import type { FeedEvent } from './feed';
+import type { MatchupRecap } from './recap';
 
 type App = { Bindings: Env; Variables: { ctx: Ctx } };
 const app = new Hono<App>();
@@ -62,15 +63,15 @@ function placeholderCard(league: LeagueConfig, error: 'timeout' | 'upstream'): C
 }
 
 /**
- * One league's card. Never throws: a hung or failing DO becomes a card with
+ * A hung or failing DO becomes a card with
  * its last-good data (via peek) or matchup: null, so every configured league
  * always gets a card (plan §3.3).
  */
 async function leagueCard(env: Env, ctx: Ctx, league: LeagueConfig, week: number | undefined, simulate?: Simulate): Promise<CardResult> {
+  const creds = ctx.credsFor('espn');
   const stub = leagueStub(env, ctx, league);
   const req = { league, ...(week ? { week } : {}), ...(simulate ? { simulate } : {}) };
   try {
-    const creds = ctx.credsFor('espn');
     const r = await withTimeout(stub.getCard({ ...req, creds, timeoutMs: upstreamTimeoutMs(env) }), leagueCallTimeoutMs(env));
     return r as unknown as CardResult;
   } catch (err) {
@@ -99,6 +100,12 @@ function weekParam(q: string | undefined): number | undefined {
   return Number.isInteger(n) && n >= 1 && n <= 25 ? n : undefined;
 }
 
+function dashboardWeek(results: CardResult[], week?: number): number {
+  if (week) return week;
+  const liveWeek = Math.max(0, ...results.map(({ card }) => card.stale ? 0 : card.matchup?.scoringPeriodId ?? 0));
+  return liveWeek || results.find((r) => r.nfl)?.nfl?.week || results.find((r) => r.card.matchup)?.card.matchup?.scoringPeriodId || 0;
+}
+
 /**
  * Everything the overview + detail views need, one card per configured league.
  * `?simulate=<leagueId>:<error|never|auth|hang>,...` forces failure states for
@@ -110,15 +117,17 @@ app.get('/api/dashboard', async (c) => {
   const sim = parseSimulate(c.req.query('simulate'));
   const results = await Promise.all(ctx.leagues.map((l) => leagueCard(c.env, ctx, l, week, sim.get(l.leagueId))));
   const now = Date.now();
-  const nflWeek = week ?? results.find((r) => r.nfl)?.nfl?.week ?? results.find((r) => r.card.matchup)?.card.matchup?.scoringPeriodId ?? 0;
-  const body: Dashboard & { feed: FeedEvent[]; timings: Record<string, unknown> } = {
+  const nflWeek = dashboardWeek(results, week);
+  const body: Dashboard & { feed: FeedEvent[]; recaps: Record<string, MatchupRecap>; timings: Record<string, unknown> } = {
     nflWeek,
     generatedAt: new Date(now).toISOString(),
     nextPollAt: new Date(computeNextPollAt(results, now)).toISOString(),
     globalError: results.some((r) => r.card.error === 'auth') ? 'auth' : null,
     leagues: results.map((r) => r.card),
     // Per-player point changes from every league, newest first (grouped into plays client-side).
-    feed: results.flatMap((r) => r.feed ?? []).sort((a, b) => b.at.localeCompare(a.at)),
+    feed: results.flatMap((r) => week ? r.feed.filter((event) => event.scoringPeriodId === week) : r.feed)
+      .sort((a, b) => b.at.localeCompare(a.at)),
+    recaps: Object.fromEntries(results.flatMap((r) => r.recap && (!week || r.recap.week === week) ? [[r.card.leagueId, r.recap]] : [])),
     timings: Object.fromEntries(results.map((r) => [r.card.leagueId, { refreshed: r.refreshed, ...((r as any).timings ?? {}) }])),
   };
   return c.json(body);
@@ -133,7 +142,7 @@ app.get('/api/rooting', async (c) => {
   return c.json({
     generatedAt: new Date(now).toISOString(),
     nextPollAt: new Date(computeNextPollAt(results, now)).toISOString(),
-    ...buildRooting(results.map((r) => r.card)),
+    ...buildRooting(results.map((r) => r.card), week),
   });
 });
 
@@ -157,7 +166,7 @@ app.get('/api/health', async (c) => {
   const leagues = await Promise.all(
     ctx.leagues.map(async (l) => {
       try {
-        return { leagueId: l.leagueId, displayName: l.displayName, ...((await withTimeout(leagueStub(c.env, ctx, l).health(), 3000)) as object) };
+        return { leagueId: l.leagueId, displayName: l.displayName, ...((await withTimeout(leagueStub(c.env, ctx, l).health(l.season), 3000)) as object) };
       } catch (err: any) {
         return { leagueId: l.leagueId, displayName: l.displayName, healthError: String(err?.message ?? err) };
       }

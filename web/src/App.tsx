@@ -7,11 +7,13 @@ import { Overview, sortCards, type SortKey } from './views/Overview';
 import { MatchupView } from './views/Matchup';
 import { RootingView } from './views/Rooting';
 import { PlaysView } from './views/Plays';
+import { ToWin } from './views/ToWin';
+import { Recap } from './views/Recap';
 
 // `?simulate=<leagueId>:<error|never|auth|hang>` forces failure states (Phase 1 exit test 4).
 const SIMULATE = new URLSearchParams(window.location.search).get('simulate') ?? undefined;
 
-type View = 'overview' | 'detail' | 'rooting' | 'plays';
+type View = 'overview' | 'detail' | 'rooting' | 'plays' | 'to-win' | 'recap';
 
 const THEME_UI: Record<ThemeChoice, { icon: string; label: string }> = {
   auto: { icon: '◐', label: 'Auto' },
@@ -48,10 +50,10 @@ export function App() {
   });
 
   useEffect(() => {
-    if (week === undefined && q.data?.nflWeek) setCurrentWeek(q.data.nflWeek);
-  }, [week, q.data?.nflWeek]);
+    if (week === undefined && !q.isPlaceholderData && q.data?.nflWeek) setCurrentWeek(q.data.nflWeek);
+  }, [week, q.isPlaceholderData, q.data?.nflWeek]);
 
-  const cards = q.data?.leagues ?? [];
+  const cards = useMemo(() => q.data?.leagues.map((card) => q.isError ? { ...card, stale: true } : card) ?? [], [q.data?.leagues, q.isError]);
   const feed = q.data?.feed ?? [];
   const plays = useMemo(() => groupFeed(feed), [feed]);
   const ordered = sortCards(cards, sort);
@@ -59,9 +61,10 @@ export function App() {
   const detailIdx = detailId ? ordered.findIndex((c) => c.leagueId === detailId) : -1;
   const open = (id: string) => (window.location.hash = `#/m/${encodeURIComponent(id)}`);
   const back = () => (window.location.hash = '');
-  const view: View = hash === '#/rooting' ? 'rooting' : hash === '#/plays' ? 'plays' : detailIdx >= 0 ? 'detail' : 'overview';
+  const view: View = hash === '#/rooting' ? 'rooting' : hash === '#/plays' ? 'plays'
+    : hash === '#/to-win' ? 'to-win' : hash === '#/recap' ? 'recap' : detailIdx >= 0 ? 'detail' : 'overview';
   const pastWeek = week !== undefined;
-  const shownWeek = week ?? q.data?.nflWeek ?? currentWeek;
+  const shownWeek = week ?? (q.isPlaceholderData ? currentWeek : q.data?.nflWeek) ?? currentWeek;
   const weeks = currentWeek ? Array.from({ length: currentWeek }, (_, i) => currentWeek - i) : [];
 
   const sortControl = (
@@ -130,6 +133,8 @@ export function App() {
           {tab('overview', '#', 'Matchups')}
           {tab('plays', '#/plays', 'Plays')}
           {tab('rooting', '#/rooting', 'Rooting')}
+          {tab('to-win', '#/to-win', 'To Win')}
+          {tab('recap', '#/recap', 'Recap')}
           {view === 'overview' && <div className="tabs-end hide-sm">{sortControl}</div>}
         </nav>
       )}
@@ -162,28 +167,33 @@ export function App() {
         <div className="banner banner-warn">Can't reach the server ({String((q.error as Error).message)}). Showing the last data, retrying.</div>
       )}
 
-      <main className={q.isPlaceholderData ? 'loading-week' : ''}>
-        {q.isPending ? (
-          <div className="grid">
+      <main aria-busy={q.isPending || q.isPlaceholderData}>
+        {q.isPending || q.isPlaceholderData ? (
+          <div className="grid" role="status" aria-label="Loading matchups">
             {[0, 1, 2].map((i) => (
               <div key={i} className="card skeleton" />
             ))}
           </div>
         ) : view === 'rooting' ? (
-          <RootingView cards={cards} />
+          <RootingView cards={cards} week={week} currentWeek={shownWeek ?? undefined} />
         ) : view === 'plays' ? (
-          <PlaysView feed={feed} now={now} pastWeek={pastWeek} />
+          <PlaysView feed={feed} now={now} pastWeek={pastWeek} currentWeek={shownWeek ?? undefined} />
+        ) : view === 'to-win' ? (
+          <ToWin cards={cards} week={week} currentWeek={shownWeek ?? undefined} />
+        ) : view === 'recap' ? (
+          <Recap cards={cards} recaps={q.data?.recaps} week={week} currentWeek={shownWeek ?? undefined} />
         ) : view === 'detail' ? (
           <MatchupView
             key={`${ordered[detailIdx].leagueId}:${ordered[detailIdx].matchup?.scoringPeriodId ?? ''}`}
             card={ordered[detailIdx]}
             now={now}
+            week={shownWeek ?? undefined}
             onBack={back}
             onPrev={detailIdx > 0 ? () => open(ordered[detailIdx - 1].leagueId) : undefined}
             onNext={detailIdx < ordered.length - 1 ? () => open(ordered[detailIdx + 1].leagueId) : undefined}
           />
         ) : (
-          <Overview cards={cards} now={now} sort={sort} onOpen={open} plays={pastWeek ? [] : plays} />
+          <Overview cards={cards} now={now} sort={sort} onOpen={open} plays={pastWeek ? [] : plays} week={shownWeek ?? undefined} />
         )}
       </main>
     </div>

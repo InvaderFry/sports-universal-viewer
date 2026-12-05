@@ -179,9 +179,18 @@ You don't need to say which team is yours, what the leagues are called, or how t
 - **Matchups:** each league's score, how much you're up or down, the projection, and how many players each side has left. Tap a card to see both lineups.
 - **Plays:** scoring plays as they happen, combined across leagues.
 - **Rooting:** every player you care about this week, and whether he helps or hurts you in each league.
+- **To Win:** see which starters are still playing or waiting to play and how many net points the trailing side needs to take the lead.
+- **Recap:** look back at lead changes, the biggest swings, and final margins. Changes are recorded when the dashboard refreshes during the week. Use the week menu to revisit a saved recap.
 - **Week menu** (top left): look back at earlier weeks.
 - **☕ button:** keeps the screen on during games.
 - **◐ button:** switches Auto / Light / Dark appearance.
+
+### Game-day checks
+
+- Open Fantasy Hub and ESPN before kickoff. Leave Fantasy Hub open and check that scheduled starters move to playing and that the next score change appears.
+- Put Fantasy Hub in the background during a game. Reopen it after an ESPN score change and check that the next refresh updates the score and Rooting.
+- When the week rolls over, check that the live dashboard follows the new week. Use the week menu to compare the preceding week's final score and recap.
+- In week two of a two-week playoff round, compare the cumulative margin and the week-two starters separately against ESPN.
 
 ---
 

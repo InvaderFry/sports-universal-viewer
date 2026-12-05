@@ -102,6 +102,7 @@ export interface FeedEffect {
 export interface FeedPlay {
   id: string;
   at: string;
+  scoringPeriodId: number;
   playerId: string;
   name: string;
   position: string;
@@ -129,7 +130,8 @@ export function groupFeed(events: FeedEvent[], windowMs = 120_000): FeedPlay[] {
   for (const e of sorted) {
     const t = Date.parse(e.at);
     const signed = r2(e.side === 'me' ? e.delta : -e.delta);
-    const g = plays.find((p) => p.playerId === `${e.provider}:${e.playerId}` && Math.abs(p._t - t) <= windowMs && !p.effects.some((x) => x.leagueId === e.leagueId));
+    const g = plays.find((p) => p.scoringPeriodId === e.scoringPeriodId && p.playerId === `${e.provider}:${e.playerId}` &&
+      Math.abs(p._t - t) <= windowMs && !p.effects.some((x) => x.leagueId === e.leagueId));
     const effect: FeedEffect = {
       leagueId: e.leagueId,
       leagueName: e.leagueName,
@@ -148,6 +150,7 @@ export function groupFeed(events: FeedEvent[], windowMs = 120_000): FeedPlay[] {
     } else {
       plays.push({
         _t: t,
+        scoringPeriodId: e.scoringPeriodId,
         id: e.id,
         at: e.at,
         playerId: `${e.provider}:${e.playerId}`,

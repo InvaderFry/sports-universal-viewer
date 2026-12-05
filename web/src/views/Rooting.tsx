@@ -8,7 +8,7 @@ const signed = (n: number) => (Math.abs(n) < 0.005 ? '0.0' : `${n > 0 ? '+' : '�
 
 function gameLine(p: RootingPlayer): string {
   const g = p.game;
-  if (!g) return 'Bye';
+  if (!g) return p.state === 'unknown' ? 'Game status unknown' : 'Bye';
   const vs = `${g.homeAway === 'home' ? 'vs' : '@'} ${g.opponent}`;
   if (g.state === 'post') return `${vs} · Final`;
   if (g.state === 'in') return `${vs} · ${g.clock === 'Half' ? 'Half' : `Q${g.period ?? '?'} ${g.clock ?? ''}`}`;
@@ -16,7 +16,7 @@ function gameLine(p: RootingPlayer): string {
   return `${vs} · ${d.toLocaleDateString([], { weekday: 'short' })} ${d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`;
 }
 
-function Row({ p }: { p: RootingPlayer }) {
+function Row({ p, showWeek }: { p: RootingPlayer; showWeek: boolean }) {
   const live = p.state === 'in';
   return (
     <div className={`rt-row ${live ? 'rt-live' : ''} ${p.state === 'post' ? 'rt-done' : ''}`}>
@@ -24,6 +24,7 @@ function Row({ p }: { p: RootingPlayer }) {
         <div className="rt-who">
           <div className="rt-name">
             {p.name}
+            {showWeek && <span className="chip">Week {p.scoringPeriodId}</span>}
             {p.injuryStatus && <span className="inj" title={p.injuryStatus}>{injuryTag(p.injuryStatus)}</span>}
             {p.conflicted && <span className="chip chip-warn" title="Helps you in one league, hurts you in another">both sides</span>}
           </div>
@@ -38,14 +39,15 @@ function Row({ p }: { p: RootingPlayer }) {
         </div>
         <div className="rt-net">
           <div className={`rt-net-val ${p.net > 0.005 ? 'up' : p.net < -0.005 ? 'down' : ''}`}>{signed(p.net)}</div>
-          <div className="pl-proj">{p.state === 'post' || p.state === 'bye' ? 'net, final' : `net · ${one(p.swing)} swing left`}</div>
+          <div className="pl-proj">{p.state === 'unknown' ? 'net so far' : p.state === 'post' || p.state === 'bye' ? 'net, final' : `net · ${one(p.swing)} swing left`}</div>
         </div>
       </div>
       <div className="rt-impacts">
         {p.impacts.map((i) => (
-          <span key={i.leagueId} className={`impact ${i.side === 'me' ? 'impact-me' : 'impact-opp'}`} title={`${i.side === 'me' ? 'Starts for you' : 'Starts against you'} (${i.slot}). You're ${i.margin >= 0 ? 'up' : 'down'} ${one(i.margin)} in this matchup.`}>
+          <span key={`${i.leagueId}:${i.side}`} className={`impact ${i.side === 'me' ? 'impact-me' : 'impact-opp'}`} title={`${i.side === 'me' ? 'Starts for you' : 'Starts against you'} (${i.slot}). You're ${i.margin >= 0 ? 'up' : 'down'} ${one(i.margin)} in this matchup.`}>
             <b>{signed(i.signed)}</b> {i.side === 'me' ? 'for you' : 'against you'} in {i.leagueName}
             {i.scoringLabel && <span className="muted"> · {i.scoringLabel}</span>}
+            {i.stale && <span className="fresh-warn"> · stale</span>}
           </span>
         ))}
       </div>
@@ -53,14 +55,15 @@ function Row({ p }: { p: RootingPlayer }) {
   );
 }
 
-export function RootingView({ cards }: { cards: LeagueCard[] }) {
+export function RootingView({ cards, week, currentWeek }: { cards: LeagueCard[]; week?: number; currentWeek?: number }) {
   const [filter, setFilter] = useStoredState<RootingFilter>('rooting-filter', 'remaining');
   const [sort, setSort] = useStoredState<RootingSort>('rooting-sort', 'swing');
-  const rooting = useMemo(() => buildRooting(cards), [cards]);
+  const rooting = useMemo(() => buildRooting(cards, week), [cards, week]);
   const shown = useMemo(() => sortRooting(filterRooting(rooting.players, filter), sort), [rooting, filter, sort]);
+  const delayed = cards.filter(({ matchup }) => matchup?.nflStatusStale && (!week || matchup.scoringPeriodId === week));
   const c = rooting.counts;
   const filters: [RootingFilter, string][] = [
-    ['remaining', `To play ${c.playing + c.stillToPlay}`],
+    ['remaining', `To play ${rooting.players.filter((p) => p.state === 'pre' || p.state === 'in' || p.state === 'unknown').length}`],
     ['live', `Live ${c.playing}`],
     ['conflicts', `Both sides ${c.conflicted}`],
     ['all', `All ${rooting.players.length}`],
@@ -71,6 +74,8 @@ export function RootingView({ cards }: { cards: LeagueCard[] }) {
       <div className="rt-summary muted">
         Rooting <b className="up">for {c.forMe}</b> and <b className="down">against {c.against}</b> players across {cards.length - rooting.missingLeagues.length} leagues.
         {rooting.missingLeagues.length > 0 && <span className="fresh-warn"> Missing: {rooting.missingLeagues.join(', ')}.</span>}
+        {rooting.staleLeagues.length > 0 && <span className="fresh-warn"> Stale scores: {rooting.staleLeagues.join(', ')}.</span>}
+        {delayed.length > 0 && <span className="fresh-warn"> NFL game status delayed: {delayed.map((c) => c.leagueName).join(', ')}.</span>}
       </div>
       <div className="rt-controls">
         <div className="seg" role="tablist" aria-label="Filter players">
@@ -91,7 +96,7 @@ export function RootingView({ cards }: { cards: LeagueCard[] }) {
       ) : (
         <div className="rt-list">
           {shown.map((p) => (
-            <Row key={p.key} p={p} />
+            <Row key={`${p.scoringPeriodId}:${p.key}`} p={p} showWeek={Boolean(currentWeek && p.scoringPeriodId !== currentWeek)} />
           ))}
         </div>
       )}

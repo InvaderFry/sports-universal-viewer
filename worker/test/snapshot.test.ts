@@ -74,6 +74,16 @@ describe('SnapshotService freshness (plan §3.1)', () => {
     expect((await t2.svc.getCard({ league })).freshUntil).toBe(T0 + 120_000);
   });
 
+  it('refreshes fantasy scores once a minute when the scoreboard refresh fails', async () => {
+    const t = setup({ nfl: { ...liveNfl, stale: true } });
+    expect((await t.svc.getCard({ league })).freshUntil).toBe(T0 + 60_000);
+    t.clock.advance(31);
+    expect((await t.svc.getCard({ league })).refreshed).toBe(false);
+    t.clock.advance(30);
+    expect((await t.svc.getCard({ league })).refreshed).toBe(true);
+    expect(t.calls()).toBe(2);
+  });
+
   it('coalesces concurrent requests (iPad + phone) into one upstream fetch', async () => {
     const t = setup();
     const rs = await Promise.all([t.svc.getCard({ league }), t.svc.getCard({ league }), t.svc.getCard({ league })]);
@@ -91,11 +101,40 @@ describe('SnapshotService freshness (plan §3.1)', () => {
     expect(r.card.matchup?.me.points).toBe(matchup.me.points);
   });
 
+  it('reuses a legacy snapshot only for the season recorded by the league settings', async () => {
+    const store = memStore();
+    await store.put('last:current', { matchup, lastSuccessAt: new Date(T0).toISOString(), fetchedAt: T0, freshUntil: T0 + 30_000 });
+    const svc = new SnapshotService({
+      store, now: () => T0, legacySeason: async () => 2026, getNfl: async () => liveNfl,
+      fetchMatchup: async () => { throw new AdapterError('upstream', 'ESPN down'); },
+    });
+    expect((await svc.getCard({ league })).card.matchup?.margin).toBe(matchup.margin);
+    expect((await svc.getCard({ league: { ...league, season: 2027 } })).card.matchup).toBeNull();
+  });
+
   it('writes storage only on change (free tier: 100k rows/day)', async () => {
     const t = setup();
     await t.svc.getCard({ league });
     for (let i = 0; i < 5; i++) await t.svc.getCard({ league });
     expect(t.store.writes).toBe(1);
+  });
+
+  it('checks a new week immediately even if the previous snapshot was still fresh', async () => {
+    let week = 12;
+    const touched: number[] = [];
+    const svc = new SnapshotService({
+      store: memStore(), now: () => T0,
+      getNfl: async () => ({ ...idleNfl, week }),
+      fetchMatchup: async () => {
+        touched.push(week);
+        return { ...matchup, scoringPeriodId: week };
+      },
+    });
+    expect((await svc.getCard({ league })).card.matchup?.scoringPeriodId).toBe(12);
+    week = 13;
+    expect((await svc.getCard({ league })).card.matchup?.scoringPeriodId).toBe(13);
+    await svc.getCard({ league });
+    expect(touched).toEqual([12, 13]);
   });
 });
 
@@ -196,7 +235,7 @@ describe('NflCache', () => {
     expect(calls).toBe(1);
     now += 31_000;
     fail = true;
-    expect((await cache.get()).week).toBe(12);
+    expect(await cache.get()).toMatchObject({ week: 12, stale: true });
     await expect(cache.get(13)).rejects.toThrow('down');
   });
 });

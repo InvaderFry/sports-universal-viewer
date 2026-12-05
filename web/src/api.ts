@@ -1,7 +1,8 @@
 import type { Dashboard } from './types';
 import type { FeedEvent } from '../../worker/src/feed';
+import type { MatchupRecap } from '../../worker/src/recap';
 
-export type DashboardData = Dashboard & { feed?: FeedEvent[] };
+export type DashboardData = Dashboard & { feed?: FeedEvent[]; recaps?: Record<string, MatchupRecap> };
 
 /** The server is reachable but not fully configured yet (shown with the guide's fix). */
 export class SetupNeeded extends Error {
