@@ -4,7 +4,8 @@ import { join } from 'node:path';
 import type { LeagueCard, Matchup } from '../src/adapters/types';
 import { parseEspnMatchup, summarizeLeagueSettings } from '../src/adapters/espn';
 import { parseScoreboard } from '../src/nflState';
-import { buildRooting, filterRooting, sortRooting } from '../src/rooting';
+import { buildRooting, filterRooting, gameKey, sortRooting, summarizeGame, type RootingPlayer } from '../src/rooting';
+import type { Game } from '../src/adapters/types';
 import { fractionRemaining, remainingProjection } from '../src/gameClock';
 import { SANITIZED_DIR } from '../scripts/lib';
 
@@ -122,5 +123,184 @@ describe('buildRooting edge cases', () => {
     expect(remainingProjection({ ...s, game: { ...m.me.starters[0].game!, state: 'pre' } })).toBe(20);
     expect(remainingProjection({ ...s, game: { ...m.me.starters[0].game!, state: 'in', period: 3, clock: '15:00' } })).toBe(10);
     expect(remainingProjection({ ...s, game: { ...m.me.starters[0].game!, state: 'post' } })).toBe(0);
+  });
+});
+
+describe('game sort', () => {
+  const g = (id: string, state: Game['state'], kickoff: string, extra: Partial<Game> = {}): Game =>
+    ({ nflGameId: id, state, kickoff, opponent: 'X', homeAway: 'home', ...extra });
+  const p = (name: string, nflTeam: string, swing: number, net: number, game?: Game): RootingPlayer =>
+    ({ ...rooting.players[0], key: name, name, nflTeam, swing, net, state: game?.state ?? 'bye', game });
+  const players = [
+    p('bye', 'TEN', 9, 0),
+    p('final-early', 'KC', 0, 5, g('f1', 'post', '2026-11-29T18:00:00Z')),
+    p('late', 'SF', 4, 0, g('u2', 'pre', '2026-11-29T21:25:00Z')),
+    p('slot1-small', 'BUF', 1, 0, g('u1a', 'pre', '2026-11-29T18:00:00Z')),
+    p('slot1-big', 'DAL', 9, 0, g('u1b', 'pre', '2026-11-29T18:00:00Z')),
+    p('live-home', 'DET', 3, 2, g('L', 'in', '2026-11-29T18:00:00Z', { homeAway: 'home', opponent: 'ATL', teamScore: 24, opponentScore: 17, period: 3 })),
+    p('live-away', 'ATL', 8, -4, g('L', 'in', '2026-11-29T18:00:00Z', { homeAway: 'away', opponent: 'DET', teamScore: 17, opponentScore: 24, period: 3 })),
+  ];
+
+  it('orders live, then upcoming by kickoff (bigger stake first on ties), then finished, then no game', () => {
+    expect(sortRooting(players, 'game').map((x) => x.name)).toEqual(
+      ['live-away', 'live-home', 'slot1-big', 'slot1-small', 'late', 'final-early', 'bye'],
+    );
+  });
+
+  it('keeps a game together under its most advanced state when leagues disagree', () => {
+    // One league still thinks the game is upcoming; the other has it live: the group sorts as live.
+    const lagging = p('lagging', 'DET', 1, 0, g('L', 'pre', '2026-11-29T18:00:00Z'));
+    const sorted = sortRooting([...players, lagging], 'game').map(gameKey);
+    expect(sorted.slice(0, 3)).toEqual(['L', 'L', 'L']);
+  });
+
+  it('summarizes a game as away @ home with scores, players and net for you', () => {
+    const s = summarizeGame(players.filter((x) => gameKey(x) === 'L'));
+    expect(s).toMatchObject({ away: { abbr: 'ATL', score: 17 }, home: { abbr: 'DET', score: 24 }, players: 2, net: -2, swing: 11 });
+    expect(summarizeGame([players[0]])).toEqual({ players: 1, net: 0, swing: 9 });
+  });
+});
+
+describe('NFL scores', () => {
+  it('reads scores once a game has started, not before kickoff', () => {
+    const ev = (state: string, home: string, away: string) => ({
+      id: state, date: '2026-11-29T18:00Z',
+      competitions: [{ status: { type: { state } }, competitors: [
+        { homeAway: 'home', score: home, team: { id: '8', abbreviation: 'DET' } },
+        { homeAway: 'away', score: away, team: { id: '1', abbreviation: 'ATL' } },
+      ] }],
+    });
+    const nfl = parseScoreboard({ season: { year: 2026 }, week: { number: 12 }, events: [ev('in', '24', '17'), ev('pre', '0', '0')] });
+    expect(nfl.games[0].home).toMatchObject({ abbr: 'DET', score: 24 });
+    expect(nfl.games[0].away).toMatchObject({ abbr: 'ATL', score: 17 });
+    expect(nfl.games[1].home.score).toBeUndefined();
+  });
+
+  it('puts the score on each player from their own side', () => {
+    const live = rooting.players.filter((x) => x.game?.state === 'in');
+    expect(live.length).toBeGreaterThan(0);
+    for (const x of live) expect(typeof x.game!.teamScore).toBe('number');
+  });
+});
+
+describe('one view of each NFL game across leagues (review fixes)', () => {
+  const base = cards[0];
+  const tmpl = base.matchup!.me.starters[0];
+  const T1 = '2026-11-29T20:00:00Z';
+  const T2 = '2026-11-29T20:05:00Z';
+  const slot = (id: string, nflTeam: string, game: Game) =>
+    ({ ...tmpl, projected: 20, player: { ...tmpl.player!, providerPlayerId: id, name: `${nflTeam} guy`, nflTeam }, game });
+  /** A league refreshed at `at`, whose NFL scoreboard was fetched at `nflAt` (defaults to `at`). */
+  const league = (leagueId: string, at: string, starters: ReturnType<typeof slot>[], nflAt: string | null = at): LeagueCard => ({
+    ...base, leagueId, leagueName: leagueId, lastSuccessAt: at,
+    matchup: {
+      ...base.matchup!, me: { ...base.matchup!.me, starters }, opponent: { ...base.matchup!.opponent!, starters: [] },
+      ...(nflAt ? { nflFetchedAt: nflAt } : { nflFetchedAt: undefined }),
+    },
+  });
+  const game = (extra: Partial<Game>): Game => ({ nflGameId: 'G', state: 'in', kickoff: '2026-11-29T18:00:00Z', opponent: '', homeAway: 'home', ...extra });
+  // ATL @ DET. League A (older) has the ATL player; league B (newer) has the DET player.
+  const atl = (extra: Partial<Game>) => slot('1', 'ATL', game({ homeAway: 'away', opponent: 'DET', ...extra }));
+  const det = (extra: Partial<Game>) => slot('2', 'DET', game({ homeAway: 'home', opponent: 'ATL', ...extra }));
+
+  it('breaks a same-quarter tie with the newer snapshot, even when the older one sorts first', () => {
+    const r = buildRooting([
+      league('A', T1, [atl({ period: 3, clock: '9:00', teamScore: 10, opponentScore: 14, possession: true })]),
+      league('B', T2, [det({ period: 3, clock: '4:00', teamScore: 21, opponentScore: 10, possession: true, redZone: true })]),
+    ]);
+    const s = summarizeGame(sortRooting(r.players, 'game'));
+    expect(s.game).toMatchObject({ period: 3, clock: '4:00' });
+    expect(s.away).toEqual({ abbr: 'ATL', score: 10 });
+    expect(s.home).toEqual({ abbr: 'DET', score: 21 });
+    // The ATL player now sees the same game from his side: scores swapped, DET has the ball.
+    const a = r.players.find((x) => x.nflTeam === 'ATL')!;
+    // redZone is game-level: DET is in the red zone, so ATL's row says so too, without the ball.
+    expect(a.game).toMatchObject({ homeAway: 'away', opponent: 'DET', clock: '4:00', teamScore: 10, opponentScore: 21, possession: false, redZone: true });
+  });
+
+  it('keeps possession and red zone when the chosen snapshot is from the other sideline', () => {
+    // Same moment from both sides: ATL has the ball in the red zone. DET's snapshot gets picked (tie).
+    const moment = { period: 2, clock: '1:10', redZone: true };
+    const r = buildRooting([
+      league('A', T1, [det({ ...moment, possession: false, teamScore: 7, opponentScore: 3 })]),
+      league('B', T1, [atl({ ...moment, possession: true, teamScore: 3, opponentScore: 7 })]),
+    ]);
+    const a = r.players.find((x) => x.nflTeam === 'ATL')!;
+    const d = r.players.find((x) => x.nflTeam === 'DET')!;
+    expect(a.game).toMatchObject({ possession: true, redZone: true });
+    expect(d.game).toMatchObject({ possession: false, redZone: true });
+  });
+
+  it('keeps the most advanced snapshot when the same player is in two leagues', () => {
+    // The league that refreshed later still carries an older NFL scoreboard (live); the earlier one has Final.
+    const r = buildRooting([
+      league('A', T1, [atl({ state: 'post', teamScore: 17, opponentScore: 27 })]),
+      league('B', T2, [atl({ period: 4, clock: '2:00', teamScore: 17, opponentScore: 24 })]),
+    ]);
+    expect(r.players).toHaveLength(1);
+    expect(r.players[0].state).toBe('post');
+    expect(r.players[0].game).toMatchObject({ state: 'post', opponentScore: 27 });
+    expect(filterRooting(r.players, 'remaining')).toEqual([]);
+  });
+
+  it('clears swing for the player whose snapshot says final, across all his leagues', () => {
+    // DET guy: Final in league A, still live in league B (older). He is the source of the Final snapshot.
+    const r = buildRooting([
+      league('A', T2, [det({ state: 'post', teamScore: 27, opponentScore: 17 })]),
+      league('B', T1, [det({ period: 4, clock: '5:00', teamScore: 24, opponentScore: 17 })]),
+    ]);
+    const d = r.players.find((x) => x.nflTeam === 'DET')!;
+    expect(d.state).toBe('post');
+    expect(d.impacts).toHaveLength(2);
+    expect(d.impacts.every((i) => i.signedRemaining === 0)).toBe(true);
+    expect(d.swing).toBe(0);
+  });
+
+  it('resolves a game as final before filtering, so a live-looking teammate is not left showing "live"', () => {
+    const r = buildRooting([
+      league('A', T1, [atl({ period: 4, clock: '0:40', teamScore: 17, opponentScore: 24 })]),
+      league('B', T2, [det({ state: 'post', teamScore: 27, opponentScore: 17 })]),
+    ]);
+    const a = r.players.find((x) => x.nflTeam === 'ATL')!;
+    expect(a.state).toBe('post');
+    expect(a.game).toMatchObject({ state: 'post', teamScore: 17, opponentScore: 27 });
+    expect(a.swing).toBe(0); // a finished game can't move anything any more
+    expect(filterRooting(r.players, 'remaining')).toEqual([]);
+    expect(r.counts.playing).toBe(0);
+    expect(summarizeGame(r.players).game!.state).toBe('post');
+  });
+
+  it('prefers the more advanced state even if its league refreshed earlier', () => {
+    const r = buildRooting([
+      league('A', T2, [atl({ state: 'pre' })]),
+      league('B', T1, [det({ period: 1, clock: '12:00', teamScore: 0, opponentScore: 3 })]),
+    ]);
+    expect(r.players.every((x) => x.state === 'in')).toBe(true);
+  });
+
+  it('breaks ties by when the NFL scoreboard was fetched, not when the league refresh finished', () => {
+    // League B finished later (slow fantasy request) but its scoreboard is older: Q3 9:00 must not win.
+    const T0 = '2026-11-29T19:58:00Z';
+    const r = buildRooting([
+      league('A', T1, [det({ period: 3, clock: '4:00', teamScore: 21, opponentScore: 10 })], T1),
+      league('B', T2, [atl({ period: 3, clock: '9:00', teamScore: 10, opponentScore: 14 })], T0),
+    ]);
+    expect(summarizeGame(r.players)).toMatchObject({ game: { clock: '4:00' }, home: { abbr: 'DET', score: 21 } });
+    expect(r.players.find((x) => x.nflTeam === 'ATL')!.game).toMatchObject({ clock: '4:00', opponentScore: 21 });
+  });
+
+  it('recomputes every league\'s swing from the one resolved game clock', () => {
+    // Same 20-point projection, different leagues: B saw the game at kickoff, A saw Q4 0:30.
+    const r = buildRooting([
+      league('A', T2, [det({ period: 4, clock: '0:30', teamScore: 21, opponentScore: 10 })]),
+      league('B', T1, [atl({ state: 'pre' }), det({ state: 'pre' })]),
+    ]);
+    const a = r.players.find((x) => x.nflTeam === 'ATL')!;
+    const d = r.players.find((x) => x.nflTeam === 'DET')!;
+    expect(a.game).toMatchObject({ period: 4, clock: '0:30' });
+    // 20 × (0.5 min / 60 min) ≈ 0.17 left, for both players and both of DET's leagues.
+    expect(a.swing).toBe(0.17);
+    expect(d.impacts.map((i) => i.signedRemaining)).toEqual([0.17, 0.17]);
+    expect(d.swing).toBe(0.34);
   });
 });

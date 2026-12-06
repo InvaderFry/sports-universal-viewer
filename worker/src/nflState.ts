@@ -14,11 +14,18 @@ export function parseScoreboard(raw: any, now = new Date()): NflState {
   const games: NflGame[] = raw.events.map((e: any) => {
     const c = e.competitions?.[0] ?? {};
     const status = c.status ?? e.status ?? {};
+    const state = status.type?.state;
+    const started = state === 'in' || state === 'post';
     const comp = (side: 'home' | 'away') => {
       const t = (c.competitors ?? []).find((x: any) => x.homeAway === side);
-      return { teamId: String(t?.team?.id ?? ''), abbr: String(t?.team?.abbreviation ?? '') };
+      const score = Number(t?.score);
+      return {
+        teamId: String(t?.team?.id ?? ''),
+        abbr: String(t?.team?.abbreviation ?? ''),
+        // ESPN sends "0" before kickoff too: keep scores only once the game has started.
+        ...(started && t?.score !== undefined && t?.score !== '' && Number.isFinite(score) ? { score } : {}),
+      };
     };
-    const state = status.type?.state;
     const g: NflGame = {
       id: String(e.id),
       state: state === 'in' || state === 'post' ? state : 'pre',

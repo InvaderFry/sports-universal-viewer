@@ -75,6 +75,13 @@ describe('parseEspnMatchup — regular season, live', () => {
     expect(qb.game).toMatchObject({ state: 'in', opponent: 'NO', homeAway: 'home', period: 4, clock: '12:49', possession: true });
     const flex = m.me.starters.find((s) => s.slot === 'FLEX')!;
     expect(flex.game).toMatchObject({ opponent: 'NYJ', possession: true, redZone: true });
+    // The other side of the CIN–NO game sees the same game-level red-zone flag, without the ball.
+    const no = m.me.starters.find((s) => s.player?.nflTeam === 'NO')!;
+    expect(no.game).toMatchObject({ opponent: 'CIN', possession: false });
+    expect(no.game!.redZone).toBe(qb.game!.redZone);
+    expect(no.game!.redZone).toBeDefined();
+    // The matchup records which scoreboard its game info came from.
+    expect(m.nflFetchedAt).toBe(nfl.fetchedAt);
     expect(flex.projected).toBe(10); // week projection, not the season one
   });
 });

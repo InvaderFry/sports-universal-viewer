@@ -1,11 +1,37 @@
 import { useMemo } from 'react';
 import type { LeagueCard } from '../types';
-import { buildRooting, filterRooting, sortRooting, type RootingFilter, type RootingPlayer, type RootingSort } from '../../../worker/src/rooting';
-import { injuryTag, one } from '../format';
+import { buildRooting, filterRooting, gameKey, sortRooting, summarizeGame, type RootingFilter, type RootingPlayer, type RootingSort } from '../../../worker/src/rooting';
+import { gameWhen, injuryTag, one } from '../format';
 import { useStoredState } from '../hooks';
 import { GameLine, TeamHeader, TeamTag } from '../components/Team';
 
 const signed = (n: number) => (Math.abs(n) < 0.005 ? '0.0' : `${n > 0 ? '+' : '−'}${one(n)}`);
+
+/** "[ATL] 17 @ [DET] 24 · Q3 7:50 ……… 3 players · +8.4 for you" */
+function GameHeader({ players }: { players: RootingPlayer[] }) {
+  const s = summarizeGame(players);
+  const score = (n?: number) => (n === undefined ? null : <b className="game-score">{n}</b>);
+  return (
+    <h3 className={`team-header game-header ${s.game?.state === 'in' ? 'game-live' : ''}`}>
+      {s.game && s.away && s.home ? (
+        <>
+          <TeamTag abbr={s.away.abbr} />
+          {score(s.away.score)}
+          <span className="muted">@</span>
+          <TeamTag abbr={s.home.abbr} />
+          {score(s.home.score)}
+          <span className="game-when">{gameWhen(s.game)}</span>
+        </>
+      ) : (
+        'Bye / no game'
+      )}
+      <span className="header-meta">
+        {s.players} {s.players === 1 ? 'player' : 'players'} ·{' '}
+        <b className={s.net > 0.005 ? 'up' : s.net < -0.005 ? 'down' : ''}>{signed(s.net)}</b> for you
+      </span>
+    </h3>
+  );
+}
 
 function Row({ p, showWeek }: { p: RootingPlayer; showWeek: boolean }) {
   const live = p.state === 'in';
@@ -24,7 +50,7 @@ function Row({ p, showWeek }: { p: RootingPlayer; showWeek: boolean }) {
             <span className="pl-game">
               <GameLine game={p.game} unknown={p.state === 'unknown'} />
               {live && p.game?.possession && <span className="dot" aria-label="has the ball" />}
-              {live && p.game?.redZone && <span className="rz">RZ</span>}
+              {live && p.game?.possession && p.game?.redZone && <span className="rz">RZ</span>}
             </span>
           </div>
         </div>
@@ -80,6 +106,7 @@ export function RootingView({ cards, week, currentWeek }: { cards: LeagueCard[];
           <option value="swing">Most swing left</option>
           <option value="net">Biggest net so far</option>
           <option value="kickoff">Kickoff time</option>
+          <option value="game">NFL game</option>
           <option value="team">NFL team (A–Z)</option>
           <option value="name">Player name (A–Z)</option>
         </select>
@@ -90,11 +117,15 @@ export function RootingView({ cards, week, currentWeek }: { cards: LeagueCard[];
         <div className="rt-list">
           {shown.map((p, i) => {
             const row = <Row key={`${p.scoringPeriodId}:${p.key}`} p={p} showWeek={Boolean(currentWeek && p.scoringPeriodId !== currentWeek)} />;
-            // Sorted by team, the list is already grouped: head each group.
-            if (sort !== 'team' || (i > 0 && shown[i - 1].nflTeam === p.nflTeam)) return row;
-            let count = 1;
-            while (shown[i + count]?.nflTeam === p.nflTeam) count++;
-            return [<TeamHeader key={`team:${p.nflTeam}`} abbr={p.nflTeam} count={count} />, row];
+            // Sorted by team or game, the list is already grouped: head each group.
+            const groupOf = sort === 'team' ? (x: RootingPlayer) => x.nflTeam : sort === 'game' ? gameKey : undefined;
+            if (!groupOf || (i > 0 && groupOf(shown[i - 1]) === groupOf(p))) return row;
+            let end = i + 1;
+            while (end < shown.length && groupOf(shown[end]) === groupOf(p)) end++;
+            const header = sort === 'team'
+              ? <TeamHeader key={`team:${p.nflTeam}`} abbr={p.nflTeam} count={end - i} />
+              : <GameHeader key={`game:${gameKey(p)}`} players={shown.slice(i, end)} />;
+            return [header, row];
           })}
         </div>
       )}
