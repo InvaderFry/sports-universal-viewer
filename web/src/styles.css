@@ -208,7 +208,7 @@ select, .btn {
 /* "For you" chips are solid so your own points read first; "against" chips are outlined. */
 .impact-me { background: var(--up); border-color: var(--up); color: var(--surface); }
 .impact-me b { color: inherit; }
-.impact-me .muted, .impact-me .fresh-warn { color: inherit; opacity: 0.85; }
+.impact-me .muted, .impact-me .fresh-warn { color: inherit; }
 .impact-opp { background: transparent; border-color: color-mix(in srgb, var(--down) 55%, transparent); }
 .impact-opp b { color: var(--down); }
 .chip-warn { color: var(--warn); background: color-mix(in srgb, var(--warn) 14%, transparent); }
