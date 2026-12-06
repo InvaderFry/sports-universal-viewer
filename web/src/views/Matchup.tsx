@@ -4,6 +4,11 @@ import { ago, errorText, injuryTag, marginText, projText, pts } from '../format'
 import { Delta } from '../components/Delta';
 import { GameLine, TeamTag } from '../components/Team';
 
+function signClass(n: number | undefined): string {
+  if (n === undefined || Math.abs(n) < 0.05) return '';
+  return n > 0 ? 'up' : 'down';
+}
+
 function Player({ s, align, mine }: { s: PlayerSlot | undefined; align: 'left' | 'right'; mine: boolean }) {
   if (!s) return <div className={`pl pl-${align}`} />;
   const g = s.game;
@@ -28,7 +33,7 @@ function Player({ s, align, mine }: { s: PlayerSlot | undefined; align: 'left' |
         <div className="pl-score">
           {align === 'right' && <Delta value={s.points} invert={!mine} />} {pts(s.points)} {align === 'left' && <Delta value={s.points} invert={!mine} />}
         </div>
-        {s.projected !== undefined && <div className="pl-proj">{s.projected.toFixed(1)}</div>}
+        {s.projected !== undefined && <div className={`pl-proj ${s.projected <= -0.05 ? 'down' : ''}`}>{s.projected > -0.05 && s.projected < 0.05 ? '0.0' : s.projected.toFixed(1)}</div>}
       </div>
     </div>
   );
@@ -107,18 +112,18 @@ export function MatchupView({ card, now, onBack, onPrev, onNext, week }: { card:
               <div className="score big">
                 {pts(m.me.points)} <Delta value={m.me.points} />
               </div>
-              <div className="muted">proj {m.me.projected?.toFixed(1) ?? '–'}{m.status !== 'unknown' && ` · ${m.me.startersLeft} left · ${m.me.startersPlaying} playing`}</div>
+              <div className="muted">proj <span className={`pv ${signClass(m.projectedMargin)}`}>{m.me.projected?.toFixed(1) ?? '–'}</span>{m.status !== 'unknown' && ` · ${m.me.startersLeft} left · ${m.me.startersPlaying} playing`}</div>
             </div>
             <div className="sb-mid">
               <div className={`margin ${m.margin > 0.005 ? 'up' : m.margin < -0.005 ? 'down' : ''}`}>{m.opponent ? marginText(m.margin) : 'Bye'}</div>
-              <div className="proj">{projText(m.projectedMargin)}</div>
+              <div className={`proj ${signClass(m.projectedMargin)}`}>{projText(m.projectedMargin)}</div>
             </div>
             <div className="sb-side right">
               <div className="tname">{m.opponent?.name ?? '—'}</div>
               <div className="score big">
                 {m.opponent && <Delta value={m.opponent.points} invert />} {m.opponent ? pts(m.opponent.points) : '–'}
               </div>
-              {m.opponent && <div className="muted">proj {m.opponent.projected?.toFixed(1) ?? '–'}{m.status !== 'unknown' && ` · ${m.opponent.startersLeft} left · ${m.opponent.startersPlaying} playing`}</div>}
+              {m.opponent && <div className="muted">proj <span className={`pv ${signClass(m.projectedMargin === undefined ? undefined : -m.projectedMargin)}`}>{m.opponent.projected?.toFixed(1) ?? '–'}</span>{m.status !== 'unknown' && ` · ${m.opponent.startersLeft} left · ${m.opponent.startersPlaying} playing`}</div>}
             </div>
           </div>
           {m.matchupWeeks.length > 1 && (

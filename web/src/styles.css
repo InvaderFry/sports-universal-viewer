@@ -304,3 +304,7 @@ select, .btn {
   .pl-sub { gap: 4px; }
   .pl-pts { min-width: 40px; }
 }
+
+.proj.up, .pv.up { color: var(--up); font-weight: 600; }
+.proj.down, .pv.down { color: var(--down); font-weight: 600; }
+.pl-proj.down { color: var(--down); }
