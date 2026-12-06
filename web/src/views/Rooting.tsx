@@ -33,8 +33,20 @@ function GameHeader({ players }: { players: RootingPlayer[] }) {
   );
 }
 
+/** Points he is scoring for me (all leagues where I start him) and against me (where my opponents do). */
+function sides(p: RootingPlayer) {
+  let yours = 0;
+  let theirs = 0;
+  for (const i of p.impacts) {
+    if (i.side === 'me') yours += i.signed;
+    else theirs += i.signed;
+  }
+  return { yours, theirs };
+}
+
 function Row({ p, showWeek }: { p: RootingPlayer; showWeek: boolean }) {
   const live = p.state === 'in';
+  const split = p.conflicted ? sides(p) : undefined;
   return (
     <div className={`rt-row ${live ? 'rt-live' : ''} ${p.state === 'post' ? 'rt-done' : ''}`}>
       <div className="rt-top">
@@ -56,6 +68,11 @@ function Row({ p, showWeek }: { p: RootingPlayer; showWeek: boolean }) {
         </div>
         <div className="rt-net">
           <div className={`rt-net-val ${p.net > 0.005 ? 'up' : p.net < -0.005 ? 'down' : ''}`}>{signed(p.net)}</div>
+          {split && (
+            <div className="rt-split" aria-label={`${signed(split.yours)} for you, ${signed(split.theirs)} against you`}>
+              <span className="up">{signed(split.yours)}</span> yours · <span className="down">{signed(split.theirs)}</span> theirs
+            </div>
+          )}
           <div className="pl-proj">{p.state === 'unknown' ? 'net so far' : p.state === 'post' || p.state === 'bye' ? 'net, final' : `net · ${one(p.swing)} swing left`}</div>
         </div>
       </div>

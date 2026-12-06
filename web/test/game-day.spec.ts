@@ -214,3 +214,25 @@ test('rooting groups players by NFL game with a live score header', async ({ pag
   const rank = { in: 0, pre: 1, post: 2 } as const;
   expect(states.map((x) => rank[x])).toEqual(states.map((x) => rank[x]).sort((a, b) => a - b));
 });
+
+test('rooting splits a both-sides player into your points and theirs', async ({ page }) => {
+  // The same matchup seen from the other team: every starter is on both sides.
+  const flipped: Matchup = { ...live, me: live.opponent!, opponent: live.me, margin: -live.margin };
+  await page.route('**/api/dashboard', (route) => route.fulfill({
+    json: dashboard(12, [card(live), card(flipped, { leagueId: '2', leagueName: 'Away League' })]),
+  }));
+  await page.goto('/');
+  await page.getByRole('link', { name: 'Rooting' }).click();
+  await page.getByRole('tab', { name: /^Both sides/ }).click();
+  const row = page.locator('.rt-row').filter({ has: page.locator('.impact-me b', { hasText: /^\+[1-9]/ }) }).first();
+  await expect(row.locator('.chip-warn')).toHaveText('both sides');
+  const mine = (await row.locator('.impact-me b').textContent())!;
+  const theirs = (await row.locator('.impact-opp b').textContent())!;
+  await expect(row.locator('.rt-split')).toHaveText(`${mine} yours · ${theirs} theirs`);
+  // A player on one side only has no split.
+  await page.route('**/api/dashboard', (route) => route.fulfill({ json: dashboard(12, [card(live)]) }));
+  await page.reload();
+  await page.getByRole('tab', { name: /^All/ }).click();
+  await expect(page.locator('.rt-row').first()).toBeVisible();
+  await expect(page.locator('.rt-split')).toHaveCount(0);
+});
