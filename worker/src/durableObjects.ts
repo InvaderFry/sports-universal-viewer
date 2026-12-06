@@ -8,7 +8,7 @@ import { EspnClient, makeEspnAdapter, type EspnCreds, type EspnFetchTimings } fr
 import type { LeagueConfig, NflState } from './adapters/types';
 import type { Env } from './env';
 import { fetchNflState } from './nflState';
-import { settingsKey, upstreamFor } from './replay';
+import { currentKey, settingsKey, upstreamFor } from './replay';
 import { NflCache, SnapshotService, type CardRequest, type CardResult, type KvStore } from './snapshot';
 
 function kv(storage: DurableObjectStorage): KvStore {
@@ -38,8 +38,10 @@ export class LeagueDO extends DurableObject<Env> {
       store,
       now: Date.now,
       ...(upstream.maxTtlS ? { maxTtlS: upstream.maxTtlS } : {}),
+      ...(upstream.replayUrl ? { currentKey: currentKey(upstream) } : {}),
       getNfl: (week, season) => nfl().state(week, season) as Promise<NflState>,
-      legacySeason: () => legacySeason ??= store.get<{ raw?: { seasonId?: number } }>('settings').then((settings) => settings?.raw?.seasonId),
+      // Pre-season-key storage only exists on deployed objects, never in a replay.
+      ...(upstream.replayUrl ? {} : { legacySeason: () => legacySeason ??= store.get<{ raw?: { seasonId?: number } }>('settings').then((settings) => settings?.raw?.seasonId) }),
       fetchMatchup: async (league: LeagueConfig, week, nflState) => {
         const r = this.req!;
         const timings: EspnFetchTimings = {};

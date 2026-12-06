@@ -138,8 +138,11 @@ const wrangler = spawn('pnpm', ['exec', 'wrangler', 'dev', '--port', String(appP
 if (!paused) {
   waitUntilReady(`http://127.0.0.1:${appPort}/api/health`).then((ready) => {
     if (!ready) console.warn('⚠ The Worker didn\'t answer within 2 minutes; starting the replay clock anyway.');
-    state.clock.play();
-    console.log(`\n▶ Replay clock running from ${statusOf(state).virtualTimeEt} at ${speed}×\n`);
+    state.clock.play({ restartAtEnd: false });
+    const s = statusOf(state);
+    console.log(s.playing
+      ? `\n▶ Replay clock running from ${s.virtualTimeEt} at ${speed}×\n`
+      : `\n■ Holding at the last snapshot (${s.virtualTimeEt}). Play in the controls starts over.\n`);
   });
 }
 const stop = () => {

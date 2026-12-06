@@ -78,6 +78,12 @@ export interface SnapshotDeps {
   sleep?: (ms: number) => Promise<void>;
   /** Cap on every freshness TTL (s). Local replay mode only, where recorded time runs fast. */
   maxTtlS?: number;
+  /**
+   * Name of the live-week slot (default 'current'). Replay mode gives each
+   * replayed week its own, so a --keep-state run of another week never shows
+   * the last run's matchup, retry state or plays. No ':' allowed.
+   */
+  currentKey?: string;
 }
 
 const NO_RETRY: RetryState = { failCount: 0, nextRetryAt: null, lastError: null, lastErrorAt: null };
@@ -121,7 +127,7 @@ export class SnapshotService {
   }
 
   private key(season: number, week?: number) {
-    return `${season}:${week ? `w${week}` : 'current'}`;
+    return `${season}:${week ? `w${week}` : this.deps.currentKey ?? 'current'}`;
   }
 
   private async loadLast(key: string): Promise<LastGood | null> {

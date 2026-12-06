@@ -160,9 +160,10 @@ export class ReplayClock {
     this.anchorVirtual = this.clamp(v);
   }
 
-  play() {
+  /** At the end, the Play button restarts; startup passes restartAtEnd: false to stay put (`--from end`). */
+  play({ restartAtEnd = true }: { restartAtEnd?: boolean } = {}) {
     const v = this.virtual();
-    this.reanchor(v >= this.end ? this.start : v);
+    this.reanchor(v >= this.end && restartAtEnd ? this.start : v);
     this.playing = true;
   }
 

@@ -37,6 +37,11 @@ export function upstreamFor(env: Pick<Env, 'ENV' | 'REPLAY_URL' | 'REPLAY_TTL_S'
  * which week is current, so a replay of another week (with --keep-state) must
  * not reuse them; saved plays and recaps are keyed by week and carry over.
  */
+/** SnapshotService's live-week slot in replay mode (see SnapshotDeps.currentKey). */
+export function currentKey(up: Pick<Upstream, 'replayUrl' | 'replayWeek'>): string | undefined {
+  return up.replayUrl ? `current-replay-w${up.replayWeek ?? 0}` : undefined;
+}
+
 export function settingsKey(season: number, up: Pick<Upstream, 'replayUrl' | 'replayWeek'>): string {
   return up.replayUrl ? `settings:${season}:replay-w${up.replayWeek ?? 0}` : `settings:${season}`;
 }

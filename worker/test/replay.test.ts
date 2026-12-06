@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import { EspnClient, makeEspnAdapter } from '../src/adapters/espn';
 import { MatchupSchema } from '../src/adapters/types';
 import { fetchNflState } from '../src/nflState';
-import { replayStatus, settingsKey, upstreamFor } from '../src/replay';
+import { currentKey, replayStatus, settingsKey, upstreamFor } from '../src/replay';
 import { computeNextPollAt } from '../src/snapshot';
 import { SANITIZED_DIR } from '../scripts/lib';
 import {
@@ -59,7 +59,9 @@ describe('clock', () => {
     real += 10 * 3_600_000;
     expect(c.virtual()).toBe(3_600_000);
     expect(c.playing).toBe(false);
-    c.play(); // from the end: restart
+    c.play({ restartAtEnd: false }); // startup with --from end: stay on the last snapshot
+    expect(c.virtual()).toBe(3_600_000);
+    c.play(); // the Play button at the end: restart
     expect(c.virtual()).toBe(0);
   });
 
@@ -143,6 +145,8 @@ describe('Worker switch', () => {
     expect(w14).toBe('settings:2026:replay-w14');
     expect(w13).not.toBe(w14);
     expect(w14).not.toBe('settings:2026');
+    expect(currentKey(upstreamFor({ ENV: 'dev', REPLAY_URL: 'http://127.0.0.1:8790', REPLAY_WEEK: '13' }))).toBe('current-replay-w13');
+    expect(currentKey(upstreamFor({ ENV: 'prod', REPLAY_URL: 'http://127.0.0.1:8790', REPLAY_WEEK: '13' }))).toBeUndefined();
   });
 
   it('polls faster in replay mode only', () => {
