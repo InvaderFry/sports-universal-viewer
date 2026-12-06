@@ -33,7 +33,7 @@ function Player({ s, align, mine }: { s: PlayerSlot | undefined; align: 'left' |
         <div className="pl-score">
           {align === 'right' && <Delta value={s.points} invert={!mine} />} {pts(s.points)} {align === 'left' && <Delta value={s.points} invert={!mine} />}
         </div>
-        {s.projected !== undefined && <div className={`pl-proj ${s.projected < 0 ? 'down' : ''}`}>{s.projected.toFixed(1)}</div>}
+        {s.projected !== undefined && <div className={`pl-proj ${s.projected <= -0.05 ? 'down' : ''}`}>{s.projected > -0.05 && s.projected < 0.05 ? '0.0' : s.projected.toFixed(1)}</div>}
       </div>
     </div>
   );
