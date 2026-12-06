@@ -214,3 +214,29 @@ test('rooting groups players by NFL game with a live score header', async ({ pag
   const rank = { in: 0, pre: 1, post: 2 } as const;
   expect(states.map((x) => rank[x])).toEqual(states.map((x) => rank[x]).sort((a, b) => a - b));
 });
+
+test('rooting splits a both-sides player into your points and theirs, summed across leagues', async ({ page }) => {
+  // The same matchup seen from the other team puts every starter on both sides;
+  // a third league starts him for me again with a different score, so "yours"
+  // must add up two leagues.
+  const flipped: Matchup = { ...live, me: live.opponent!, opponent: live.me, margin: -live.margin };
+  const extra: Matchup = { ...live, me: { ...live.me, starters: live.me.starters.map((s) => ({ ...s, points: s.points + 2.5 })) } };
+  const qb = live.me.starters.find((s) => s.player?.name === 'Me QB')!;
+  const fmt = (n: number) => `${n > 0 ? '+' : '−'}${Math.abs(n).toFixed(1)}`;
+  await page.route('**/api/dashboard', (route) => route.fulfill({
+    json: dashboard(12, [card(live), card(flipped, { leagueId: '2', leagueName: 'Away League' }), card(extra, { leagueId: '3', leagueName: 'Third League' })]),
+  }));
+  await page.goto('/');
+  await page.getByRole('link', { name: 'Rooting' }).click();
+  await page.getByRole('tab', { name: /^Both sides/ }).click();
+  const row = page.locator('.rt-row').filter({ has: page.locator('.rt-name', { hasText: /^Me QB/ }) });
+  await expect(row.locator('.chip-warn')).toHaveText('both sides');
+  await expect(row.locator('.impact-me')).toHaveCount(2);
+  await expect(row.locator('.rt-split')).toHaveText(`${fmt(2 * qb.points + 2.5)} yours · ${fmt(-qb.points)} theirs`);
+  // A player on one side only has no split.
+  await page.route('**/api/dashboard', (route) => route.fulfill({ json: dashboard(12, [card(live)]) }));
+  await page.reload();
+  await page.getByRole('tab', { name: /^All/ }).click();
+  await expect(page.locator('.rt-row').first()).toBeVisible();
+  await expect(page.locator('.rt-split')).toHaveCount(0);
+});

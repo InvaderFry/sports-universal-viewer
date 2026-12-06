@@ -201,9 +201,15 @@ select, .btn {
 .rt-impacts { display: flex; flex-wrap: wrap; gap: 6px; }
 .impact { font-size: 12.5px; padding: 3px 8px; border-radius: 8px; border: 1px solid var(--line); }
 .impact b { font-variant-numeric: tabular-nums; }
-.impact-me { background: var(--flash-up); border-color: transparent; }
-.impact-me b { color: var(--up); }
-.impact-opp { background: var(--flash-down); border-color: transparent; }
+.rt-split { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.rt-split span { font-weight: 650; }
+.rt-split .up { color: var(--up); }
+.rt-split .down { color: var(--down); }
+/* "For you" chips are solid so your own points read first; "against" chips are outlined. */
+.impact-me { background: var(--up); border-color: var(--up); color: var(--surface); }
+.impact-me b { color: inherit; }
+.impact-me .muted, .impact-me .fresh-warn { color: inherit; }
+.impact-opp { background: transparent; border-color: color-mix(in srgb, var(--down) 55%, transparent); }
 .impact-opp b { color: var(--down); }
 .chip-warn { color: var(--warn); background: color-mix(in srgb, var(--warn) 14%, transparent); }
 
