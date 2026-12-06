@@ -80,6 +80,7 @@ export function RootingView({ cards, week, currentWeek }: { cards: LeagueCard[];
           <option value="swing">Most swing left</option>
           <option value="net">Biggest net so far</option>
           <option value="kickoff">Kickoff time</option>
+          <option value="team">NFL team (A–Z)</option>
         </select>
       </div>
       {shown.length === 0 ? (

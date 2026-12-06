@@ -155,7 +155,7 @@ export function buildRooting(cards: LeagueCard[], week?: number): Rooting {
   };
 }
 
-export type RootingSort = 'swing' | 'net' | 'kickoff';
+export type RootingSort = 'swing' | 'net' | 'kickoff' | 'team';
 
 const STATE_ORDER: Record<PlayerState, number> = { in: 0, pre: 1, unknown: 2, post: 3, bye: 4 };
 
@@ -164,7 +164,13 @@ const STATE_ORDER: Record<PlayerState, number> = { in: 0, pre: 1, unknown: 2, po
  *           each by how much they can still move my matchups; finished last.
  * net     — biggest net effect so far (|net|).
  * kickoff — by game time, live first.
+ * team    — by NFL team abbreviation A–Z (free agents last), most swing first within a team.
  */
+/** Team order: A–Z by abbreviation, with free agents ('FA' or no team) after every real team. */
+const isFreeAgent = (p: RootingPlayer) => !p.nflTeam || p.nflTeam === 'FA';
+const byTeam = (a: RootingPlayer, b: RootingPlayer) =>
+  Number(isFreeAgent(a)) - Number(isFreeAgent(b)) || a.nflTeam.localeCompare(b.nflTeam);
+
 export function sortRooting(players: RootingPlayer[], by: RootingSort): RootingPlayer[] {
   const cmp: Record<RootingSort, (a: RootingPlayer, b: RootingPlayer) => number> = {
     swing: (a, b) => STATE_ORDER[a.state] - STATE_ORDER[b.state] || b.swing - a.swing || Math.abs(b.net) - Math.abs(a.net) || a.name.localeCompare(b.name),
@@ -174,6 +180,7 @@ export function sortRooting(players: RootingPlayer[], by: RootingSort): RootingP
       (a.game?.kickoff ?? '9').localeCompare(b.game?.kickoff ?? '9') ||
       b.swing - a.swing ||
       a.name.localeCompare(b.name),
+    team: (a, b) => byTeam(a, b) || b.swing - a.swing || a.name.localeCompare(b.name),
   };
   return [...players].sort(cmp[by]);
 }

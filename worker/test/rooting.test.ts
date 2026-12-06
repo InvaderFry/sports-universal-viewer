@@ -76,6 +76,12 @@ describe('buildRooting on the real leagues', () => {
     const net = sortRooting(rooting.players, 'net');
     expect(Math.abs(net[0].net)).toBeGreaterThanOrEqual(Math.abs(net[net.length - 1].net));
   });
+
+  it('sorts by NFL team A–Z, free agents last, most swing first within a team', () => {
+    const p = (name: string, nflTeam: string, swing: number) => ({ ...rooting.players[0], name, nflTeam, swing });
+    const sorted = sortRooting([p('a', 'FA', 9), p('b', 'NYJ', 1), p('c', 'BUF', 1), p('d', 'NYJ', 5), p('e', 'ARI', 0)], 'team');
+    expect(sorted.map((x) => x.name)).toEqual(['e', 'c', 'd', 'b', 'a']);
+  });
 });
 
 describe('buildRooting edge cases', () => {
