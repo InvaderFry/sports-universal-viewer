@@ -41,6 +41,8 @@ export interface RootingPlayer {
   nflTeam: string;
   injuryStatus?: string;
   game?: Game;
+  /** When `game` was observed (ms; the league's last successful refresh, 0 if unknown). */
+  gameAsOf?: number;
   state: PlayerState;
   impacts: RootingImpact[];
   /** Sum of signed points across leagues, so far. */
@@ -97,6 +99,7 @@ export function buildRooting(cards: LeagueCard[], week?: number): Rooting {
             nflTeam: s.player.nflTeam,
             ...(s.player.injuryStatus ? { injuryStatus: s.player.injuryStatus } : {}),
             ...(s.game ? { game: s.game } : {}),
+            gameAsOf: asOf,
             state,
             impacts: [],
             net: 0,
@@ -110,6 +113,7 @@ export function buildRooting(cards: LeagueCard[], week?: number): Rooting {
           if (s.game) p.game = s.game;
           else delete p.game;
           p.state = state;
+          p.gameAsOf = asOf;
           if (s.player.injuryStatus) p.injuryStatus = s.player.injuryStatus;
           else delete p.injuryStatus;
           gameAsOf.set(periodKey, asOf);
@@ -132,6 +136,8 @@ export function buildRooting(cards: LeagueCard[], week?: number): Rooting {
       }
     }
   }
+
+  resolveGames([...byKey.values()]);
 
   const players = [...byKey.values()].map((p) => {
     p.impacts.sort((a, b) => (a.side === b.side ? a.leagueName.localeCompare(b.leagueName) : a.side === 'me' ? -1 : 1));
@@ -185,18 +191,65 @@ const GAME_PROGRESS = { pre: 1, in: 2, post: 3 } as const;
 const gameProgress = (g: Game) => GAME_PROGRESS[g.state];
 
 /**
- * The most up-to-date view of each player's game in a group. Leagues refresh
- * independently, so two players in one game can carry different snapshots:
- * prefer the one furthest along (final > live > upcoming, then later quarter).
+ * Is snapshot a of a game newer than snapshot b? Games only move forward:
+ * final > live > upcoming, then a later quarter; within the same state and
+ * quarter (or when neither says more) the snapshot observed later wins.
  */
-function latestGame(players: RootingPlayer[]): Game | undefined {
-  let best: Game | undefined;
+function newer(a: { game: Game; asOf: number }, b: { game: Game; asOf: number }): boolean {
+  return (
+    gameProgress(a.game) - gameProgress(b.game) ||
+    (a.game.period ?? 0) - (b.game.period ?? 0) ||
+    a.asOf - b.asOf
+  ) > 0;
+}
+
+/** The most up-to-date snapshot of the game these players share. */
+function latestGame(players: RootingPlayer[]): RootingPlayer | undefined {
+  let best: RootingPlayer | undefined;
   for (const p of players) {
-    const g = p.game;
-    if (!g) continue;
-    if (!best || gameProgress(g) > gameProgress(best) || (gameProgress(g) === gameProgress(best) && (g.period ?? 0) > (best.period ?? 0))) best = g;
+    if (!p.game) continue;
+    if (!best || newer({ game: p.game, asOf: p.gameAsOf ?? 0 }, { game: best.game!, asOf: best.gameAsOf ?? 0 })) best = p;
   }
   return best;
+}
+
+/**
+ * Leagues refresh independently, so two players in one NFL game can carry
+ * different snapshots of it (one league says Q3, another already says Final).
+ * Give every player in a game the newest snapshot, seen from their own side,
+ * so the filters, labels, counts and game headers all agree. Done before
+ * filtering, so a hidden player's newer snapshot still counts.
+ */
+function resolveGames(players: RootingPlayer[]): void {
+  const byGame = new Map<string, RootingPlayer[]>();
+  for (const p of players) if (p.game) byGame.set(`${p.scoringPeriodId}:${p.game.nflGameId}`, [...(byGame.get(`${p.scoringPeriodId}:${p.game.nflGameId}`) ?? []), p]);
+  for (const group of byGame.values()) {
+    const src = latestGame(group)!;
+    const g = src.game!;
+    for (const p of group) {
+      if (p === src || !p.game) continue;
+      const own = p.game;
+      if (own.homeAway === g.homeAway) {
+        p.game = { ...g };
+      } else {
+        // Same game from the other side: swap the scores. Possession flips only
+        // when the source team has the ball (false can also mean "nobody").
+        const { possession, redZone, teamScore, opponentScore, ...shared } = g;
+        p.game = {
+          ...shared,
+          homeAway: own.homeAway,
+          opponent: own.opponent,
+          ...(opponentScore !== undefined ? { teamScore: opponentScore } : {}),
+          ...(teamScore !== undefined ? { opponentScore: teamScore } : {}),
+          ...(possession ? { possession: false } : {}),
+        };
+      }
+      p.gameAsOf = src.gameAsOf;
+      p.state = g.state;
+      // A finished game can't move anyone's matchups any more.
+      if (g.state === 'post') for (const i of p.impacts) i.signedRemaining = 0;
+    }
+  }
 }
 
 /**
@@ -210,7 +263,7 @@ function gameOrder(players: RootingPlayer[]): RootingPlayer[] {
   for (const p of players) groups.set(gameKey(p), [...(groups.get(gameKey(p)) ?? []), p]);
   const meta = new Map(
     [...groups].map(([k, ps]) => {
-      const g = latestGame(ps);
+      const g = latestGame(ps)?.game;
       return [k, { rank: g ? GAME_STATE_RANK[g.state] : NO_GAME_RANK, kickoff: g?.kickoff ?? '', swing: ps.reduce((s, p) => s + p.swing, 0) }];
     }),
   );
@@ -241,8 +294,8 @@ export interface GameSummary {
 export function summarizeGame(players: RootingPlayer[]): GameSummary {
   const net = r2(players.reduce((s, p) => s + p.net, 0));
   const swing = r2(players.reduce((s, p) => s + p.swing, 0));
-  const g = latestGame(players);
-  const p = players.find((x) => x.game === g);
+  const p = latestGame(players);
+  const g = p?.game;
   if (!g || !p) return { players: players.length, net, swing };
   const mine = { abbr: p.nflTeam, ...(g.teamScore !== undefined ? { score: g.teamScore } : {}) };
   const theirs = { abbr: g.opponent, ...(g.opponentScore !== undefined ? { score: g.opponentScore } : {}) };
