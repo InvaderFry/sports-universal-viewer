@@ -256,6 +256,10 @@ select, .btn {
 /* NFL team tag: 16px logo + abbreviation on a faint team-colour tint. */
 .team { display: inline-flex; align-items: center; gap: 3px; padding: 0 5px 0 3px; border-radius: 4px; line-height: 18px; background: color-mix(in srgb, var(--team) 14%, transparent); box-shadow: inset 2px 0 0 var(--team); color: var(--text); font-weight: 600; vertical-align: middle; }
 .team-logo { width: 16px; height: 16px; object-fit: contain; flex: none; }
+.team-header { grid-column: 1 / -1; display: flex; align-items: center; gap: 7px; margin: 10px 0 -2px; padding-bottom: 5px; font-size: 14px; border-bottom: 2px solid var(--team, var(--line)); }
+.rt-list > .team-header:first-child { margin-top: 0; }
+.team-header .muted { font-size: 12px; font-weight: 500; margin-left: auto; }
+.team-header .team-logo { width: 20px; height: 20px; }
 .team-dot { width: 10px; height: 10px; margin: 3px; border-radius: 50%; background: var(--team); box-shadow: 0 0 0 2px var(--team-alt); flex: none; }
 
 @media (max-width: 560px) {

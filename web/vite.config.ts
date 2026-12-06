@@ -33,9 +33,11 @@ export default defineConfig({
           { urlPattern: ({ url }) => url.pathname.startsWith('/api/'), handler: 'NetworkOnly' },
           // Fallback team logos from ESPN (when the bundled copy is missing).
           {
+            // The <img> uses crossorigin, so responses are CORS (not opaque) and
+            // only real 200s are cached: an ESPN error is never kept.
             urlPattern: ({ url }) => url.hostname === 'a.espncdn.com' && url.search.includes('teamlogos'),
             handler: 'CacheFirst',
-            options: { cacheName: 'team-logos', expiration: { maxEntries: 40, maxAgeSeconds: 365 * 24 * 3600 }, cacheableResponse: { statuses: [0, 200] } },
+            options: { cacheName: 'team-logos', expiration: { maxEntries: 40, maxAgeSeconds: 30 * 24 * 3600 }, cacheableResponse: { statuses: [200] } },
           },
         ],
         cleanupOutdatedCaches: true,

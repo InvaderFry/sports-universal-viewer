@@ -3,7 +3,7 @@ import type { LeagueCard } from '../types';
 import { buildRooting, filterRooting, sortRooting, type RootingFilter, type RootingPlayer, type RootingSort } from '../../../worker/src/rooting';
 import { injuryTag, one } from '../format';
 import { useStoredState } from '../hooks';
-import { GameLine, TeamTag } from '../components/Team';
+import { GameLine, TeamHeader, TeamTag } from '../components/Team';
 
 const signed = (n: number) => (Math.abs(n) < 0.005 ? '0.0' : `${n > 0 ? '+' : '−'}${one(n)}`);
 
@@ -81,15 +81,21 @@ export function RootingView({ cards, week, currentWeek }: { cards: LeagueCard[];
           <option value="net">Biggest net so far</option>
           <option value="kickoff">Kickoff time</option>
           <option value="team">NFL team (A–Z)</option>
+          <option value="name">Player name (A–Z)</option>
         </select>
       </div>
       {shown.length === 0 ? (
         <p className="muted">{filter === 'live' ? 'No one you care about is playing right now.' : filter === 'conflicts' ? 'No player is on both sides this week.' : 'Nothing to show.'}</p>
       ) : (
         <div className="rt-list">
-          {shown.map((p) => (
-            <Row key={`${p.scoringPeriodId}:${p.key}`} p={p} showWeek={Boolean(currentWeek && p.scoringPeriodId !== currentWeek)} />
-          ))}
+          {shown.map((p, i) => {
+            const row = <Row key={`${p.scoringPeriodId}:${p.key}`} p={p} showWeek={Boolean(currentWeek && p.scoringPeriodId !== currentWeek)} />;
+            // Sorted by team, the list is already grouped: head each group.
+            if (sort !== 'team' || (i > 0 && shown[i - 1].nflTeam === p.nflTeam)) return row;
+            let count = 1;
+            while (shown[i + count]?.nflTeam === p.nflTeam) count++;
+            return [<TeamHeader key={`team:${p.nflTeam}`} abbr={p.nflTeam} count={count} />, row];
+          })}
         </div>
       )}
     </div>

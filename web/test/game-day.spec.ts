@@ -150,20 +150,48 @@ test('shows team logos from the bundled copy, then ESPN, then a colour dot', asy
   };
   const logos = page.locator('.team-logo');
 
+  // A logo counts only once its image actually decoded (naturalWidth > 0).
+  const rendered = (img: ReturnType<typeof page.locator>) => expect.poll(() => img.evaluate((e) => (e as HTMLImageElement).naturalWidth)).toBeGreaterThan(0);
+  const starters = page.locator('.rows').first();
+  const playerLogo = starters.locator('.pl-sub > span:first-child .team-logo').first();
+  const opponentLogo = starters.locator('.pl-game .team-logo').first();
+
   await open();
-  await expect(logos.first()).toBeVisible();
   expect(await logos.evaluateAll((els) => els.every((e) => (e as HTMLImageElement).src.includes('/logos/')))).toBe(true);
+  await rendered(playerLogo);
   // The "vs" opponent gets a logo too.
-  await expect(page.locator('.pl-game .team-logo').first()).toBeVisible();
+  await rendered(opponentLogo);
 
   local = false;
   await open();
   // Logos load lazily, so check the visible starters (the bench is collapsed).
-  await expect(page.locator('.rows').first().locator('.team-logo').first()).toHaveAttribute('src', /a\.espncdn\.com/);
+  await expect(playerLogo).toHaveAttribute('src', /a\.espncdn\.com/);
+  await rendered(playerLogo);
+  await rendered(opponentLogo);
 
   espn = false;
   await open();
-  const starters = page.locator('.rows').first();
   await expect(starters.locator('.team-dot').first()).toBeVisible();
   await expect(starters.locator('.team-logo')).toHaveCount(0);
+});
+
+test('rooting sorts by NFL team full name with a header per team, or by player name', async ({ page }) => {
+  await page.route('**/api/dashboard', (route) => route.fulfill({ json: dashboard(12, [card(live)]) }));
+  await page.goto('/');
+  await page.getByRole('link', { name: 'Rooting' }).click();
+  await page.getByRole('tab', { name: /^All/ }).click();
+  await expect(page.locator('.team-header')).toHaveCount(0);
+
+  await page.getByLabel('Sort players').selectOption('team');
+  const headers = page.locator('.team-header');
+  await expect(headers.first()).toBeVisible();
+  const titles = await headers.evaluateAll((els) => els.map((e) => e.firstChild?.nextSibling?.textContent ?? ''));
+  expect(titles.length).toBeGreaterThan(1);
+  expect(titles).toEqual([...titles].sort((a, b) => a.localeCompare(b)));
+  await expect(headers.first()).toContainText(/\d+ players?/);
+
+  await page.getByLabel('Sort players').selectOption('name');
+  await expect(headers).toHaveCount(0);
+  const names = await page.locator('.rt-name').evaluateAll((els) => els.map((e) => e.firstChild?.textContent ?? ''));
+  expect(names).toEqual([...names].sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base', numeric: true })));
 });

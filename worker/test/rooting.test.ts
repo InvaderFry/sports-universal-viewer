@@ -77,10 +77,19 @@ describe('buildRooting on the real leagues', () => {
     expect(Math.abs(net[0].net)).toBeGreaterThanOrEqual(Math.abs(net[net.length - 1].net));
   });
 
-  it('sorts by NFL team A–Z, free agents last, most swing first within a team', () => {
+  it('sorts by NFL team full name A–Z, free agents last, most swing first within a team', () => {
     const p = (name: string, nflTeam: string, swing: number) => ({ ...rooting.players[0], name, nflTeam, swing });
-    const sorted = sortRooting([p('a', 'FA', 9), p('b', 'NYJ', 1), p('c', 'BUF', 1), p('d', 'NYJ', 5), p('e', 'ARI', 0)], 'team');
-    expect(sorted.map((x) => x.name)).toEqual(['e', 'c', 'd', 'b', 'a']);
+    const sorted = sortRooting([p('a', 'FA', 9), p('b', 'NYJ', 1), p('c', 'BUF', 1), p('d', 'NYJ', 5), p('e', 'ARI', 0), p('f', '', 2)], 'team');
+    expect(sorted.map((x) => x.name)).toEqual(['e', 'c', 'd', 'b', 'a', 'f']);
+    // By full name, not abbreviation: Las Vegas (LV) < Los Angeles (LAC, LAR); Washington (WSH) after Tennessee (TEN).
+    const names = sortRooting([p('1', 'LAR', 0), p('2', 'LAC', 0), p('3', 'LV', 0), p('4', 'WSH', 0), p('5', 'TEN', 0)], 'team');
+    expect(names.map((x) => x.nflTeam)).toEqual(['LV', 'LAC', 'LAR', 'TEN', 'WSH']);
+  });
+
+  it('sorts by player name A–Z (first name), ignoring case', () => {
+    const p = (name: string) => ({ ...rooting.players[0], name });
+    const sorted = sortRooting([p('Zay Flowers'), p('amon-Ra St. Brown'), p('Josh Allen'), p('Bills D/ST'), p('Ja\'Marr Chase')], 'name');
+    expect(sorted.map((x) => x.name)).toEqual(['amon-Ra St. Brown', 'Bills D/ST', "Ja'Marr Chase", 'Josh Allen', 'Zay Flowers']);
   });
 });
 

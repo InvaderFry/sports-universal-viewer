@@ -2,34 +2,58 @@ import { useState, type CSSProperties } from 'react';
 import type { PlayerSlot } from '../types';
 import { espnLogo, localLogo, nflTeam } from '../teams';
 import { gameWhen } from '../format';
+import { nflTeamName } from '../../../worker/src/nflTeams';
+
+const teamStyle = (abbr: string) => {
+  const team = nflTeam(abbr);
+  return team ? ({ '--team': team.accent, '--team-alt': team.alternate } as CSSProperties) : undefined;
+};
 
 /**
- * A team abbreviation with its 16px logo in front, on a faint team-colour tint.
- * Logo source: the bundled copy, then ESPN's server, then a plain colour dot.
+ * A 16px team logo. Source: the bundled copy, then ESPN's server, then a
+ * plain team-colour dot. Needs --team / --team-alt from a parent for the dot.
  */
+function TeamLogo({ abbr }: { abbr: string }) {
+  const [src, setSrc] = useState<'local' | 'espn' | 'none'>('local');
+  if (src === 'none') return <span className="team-dot" aria-hidden="true" />;
+  return (
+    <img
+      className="team-logo"
+      src={src === 'local' ? localLogo(abbr) : espnLogo(abbr)}
+      // ESPN sends Access-Control-Allow-Origin: *, so the fallback is a CORS
+      // request: the service worker sees its real status and caches only 200s.
+      crossOrigin={src === 'espn' ? 'anonymous' : undefined}
+      alt=""
+      width={16}
+      height={16}
+      loading="lazy"
+      decoding="async"
+      onError={() => setSrc(src === 'local' ? 'espn' : 'none')}
+    />
+  );
+}
+
+/** A team abbreviation with its logo in front, on a faint team-colour tint. */
 export function TeamTag({ abbr }: { abbr: string }) {
   const team = nflTeam(abbr);
-  const [src, setSrc] = useState<'local' | 'espn' | 'none'>('local');
   if (!team) return <span>{abbr}</span>;
-  const style = { '--team': team.accent, '--team-alt': team.alternate } as CSSProperties;
   return (
-    <span className="team" style={style} title={team.abbr}>
-      {src === 'none' ? (
-        <span className="team-dot" aria-hidden="true" />
-      ) : (
-        <img
-          className="team-logo"
-          src={src === 'local' ? localLogo(team.abbr) : espnLogo(team.abbr)}
-          alt=""
-          width={16}
-          height={16}
-          loading="lazy"
-          decoding="async"
-          onError={() => setSrc(src === 'local' ? 'espn' : 'none')}
-        />
-      )}
+    <span className="team" style={teamStyle(team.abbr)} title={nflTeamName(team.abbr)}>
+      <TeamLogo key={team.abbr} abbr={team.abbr} />
       <span className="team-abbr">{team.abbr}</span>
     </span>
+  );
+}
+
+/** Group header for a list sorted by team: logo, full name, player count. */
+export function TeamHeader({ abbr, count }: { abbr: string; count: number }) {
+  const team = nflTeam(abbr);
+  return (
+    <h3 className="team-header" style={team ? teamStyle(team.abbr) : undefined}>
+      {team && <TeamLogo key={team.abbr} abbr={team.abbr} />}
+      {nflTeamName(abbr)}
+      <span className="muted">{count} {count === 1 ? 'player' : 'players'}</span>
+    </h3>
   );
 }
 
