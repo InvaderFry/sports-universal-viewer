@@ -57,3 +57,8 @@ const INJURY: Record<string, string> = {
 };
 /** ESPN injury status → the usual short tag (Q, D, O, IR). */
 export const injuryTag = (s: string) => INJURY[s] ?? s.slice(0, 4);
+
+export function signClass(n: number | undefined): string {
+  if (n === undefined || Math.abs(n) < 0.05) return '';
+  return n > 0 ? 'up' : 'down';
+}

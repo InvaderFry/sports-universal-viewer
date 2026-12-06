@@ -1,5 +1,5 @@
 import type { LeagueCard } from '../types';
-import { ago, errorText, inSeconds, marginText, projText, pts, statusLabel } from '../format';
+import { ago, errorText, inSeconds, marginText, projText, pts, signClass, statusLabel } from '../format';
 import { useScoreFlash } from '../hooks';
 import { Delta } from '../components/Delta';
 import { lastPlayFor, type FeedPlay } from '../../../worker/src/feed';
@@ -44,7 +44,7 @@ export function MatchupCard({ card, now, onOpen, week, plays = [] }: { card: Lea
       {m ? (
         <>
           <div className={`margin ${m.margin > 0.005 ? 'up' : m.margin < -0.005 ? 'down' : ''}`}>{m.opponent ? marginText(m.margin) : 'Bye week'}</div>
-          {proj && <div className="proj">{proj}</div>}
+          {proj && <div className={`proj ${signClass(m.projectedMargin)}`}>{proj}</div>}
           <div className="teams">
             <div className="side">
               <div className="tname">{m.me.name}</div>

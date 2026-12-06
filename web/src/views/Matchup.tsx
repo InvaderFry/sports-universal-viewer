@@ -1,13 +1,8 @@
 import { useEffect, useRef } from 'react';
 import type { LeagueCard, PlayerSlot } from '../types';
-import { ago, errorText, injuryTag, marginText, projText, pts } from '../format';
+import { ago, errorText, injuryTag, marginText, projText, pts, signClass } from '../format';
 import { Delta } from '../components/Delta';
 import { GameLine, TeamTag } from '../components/Team';
-
-function signClass(n: number | undefined): string {
-  if (n === undefined || Math.abs(n) < 0.05) return '';
-  return n > 0 ? 'up' : 'down';
-}
 
 function Player({ s, align, mine }: { s: PlayerSlot | undefined; align: 'left' | 'right'; mine: boolean }) {
   if (!s) return <div className={`pl pl-${align}`} />;
