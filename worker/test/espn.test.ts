@@ -80,6 +80,8 @@ describe('parseEspnMatchup — regular season, live', () => {
     expect(no.game).toMatchObject({ opponent: 'CIN', possession: false });
     expect(no.game!.redZone).toBe(qb.game!.redZone);
     expect(no.game!.redZone).toBeDefined();
+    // The matchup records which scoreboard its game info came from.
+    expect(m.nflFetchedAt).toBe(nfl.fetchedAt);
     expect(flex.projected).toBe(10); // week projection, not the season one
   });
 });

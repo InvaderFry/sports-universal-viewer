@@ -322,6 +322,7 @@ export function parseEspnMatchup(
     status,
     ...(games && allPost && !lastWeek ? { scoringPeriodComplete: true as const } : {}),
     ...(games && opts.nfl.stale ? { nflStatusStale: true as const } : {}),
+    ...(games ? { nflFetchedAt: opts.nfl.fetchedAt } : {}),
     margin: round2(me.points - (opponent?.points ?? 0)),
     leagueName: summary.leagueName,
     scoringLabel: summary.scoringLabel,

@@ -8,7 +8,7 @@
 // Players are matched by provider player ID (same provider in v1; cross-
 // provider IDs arrive with Sleeper/Yahoo in Phase 4).
 import type { Game, LeagueCard, PlayerSlot } from './adapters/types';
-import { remainingProjection } from './gameClock';
+import { remainingFor, remainingProjection } from './gameClock';
 import { FREE_AGENTS, nflTeamName } from './nflTeams';
 
 export type PlayerState = 'pre' | 'in' | 'post' | 'bye' | 'unknown';
@@ -41,7 +41,7 @@ export interface RootingPlayer {
   nflTeam: string;
   injuryStatus?: string;
   game?: Game;
-  /** When `game` was observed (ms; the league's last successful refresh, 0 if unknown). */
+  /** When `game` was observed: the NFL scoreboard's fetch time (ms; 0 if unknown). */
   gameAsOf?: number;
   state: PlayerState;
   impacts: RootingImpact[];
@@ -80,6 +80,9 @@ export function buildRooting(cards: LeagueCard[], week?: number): Rooting {
     }
     if (card.stale) stale.push(card.leagueName);
     const asOf = card.lastSuccessAt ? Date.parse(card.lastSuccessAt) : 0;
+    // Game freshness: when the NFL scoreboard was fetched (it is fetched before
+    // the fantasy request, which can be slow), else the league's refresh time.
+    const nflAsOf = m.nflFetchedAt ? Date.parse(m.nflFetchedAt) : asOf;
     const sides: [PlayerSlot[], 'me' | 'opp'][] = [[m.me.starters, 'me']];
     if (m.opponent) sides.push([m.opponent.starters, 'opp']);
     for (const [starters, side] of sides) {
@@ -99,7 +102,7 @@ export function buildRooting(cards: LeagueCard[], week?: number): Rooting {
             nflTeam: s.player.nflTeam,
             ...(s.player.injuryStatus ? { injuryStatus: s.player.injuryStatus } : {}),
             ...(s.game ? { game: s.game } : {}),
-            gameAsOf: asOf,
+            gameAsOf: nflAsOf,
             state,
             impacts: [],
             net: 0,
@@ -120,12 +123,12 @@ export function buildRooting(cards: LeagueCard[], week?: number): Rooting {
             gameAsOf.set(periodKey, asOf);
           }
           const takeGame = s.game
-            ? !p.game || newer({ game: s.game, asOf }, { game: p.game, asOf: p.gameAsOf ?? 0 })
-            : !p.game && asOf > (p.gameAsOf ?? 0); // never trade a known game for "unknown"
+            ? !p.game || newer({ game: s.game, asOf: nflAsOf }, { game: p.game, asOf: p.gameAsOf ?? 0 })
+            : !p.game && nflAsOf > (p.gameAsOf ?? 0); // never trade a known game for "unknown"
           if (takeGame) {
             if (s.game) p.game = s.game;
             p.state = state;
-            p.gameAsOf = asOf;
+            p.gameAsOf = nflAsOf;
           }
         }
         const rem = remainingProjection(s);
@@ -237,9 +240,10 @@ function resolveGames(players: RootingPlayer[]): void {
     const src = latestGame(group)!;
     const g = src.game!;
     for (const p of group) {
-      // A finished game can't move anyone's matchups any more, including the
-      // source player's impacts from leagues that still showed it live.
-      if (g.state === 'post') for (const i of p.impacts) i.signedRemaining = 0;
+      // Every league's remaining impact follows the one resolved clock: each
+      // keeps its own projection, scaled by how much of the game is left
+      // (0 once final). Includes the source player's other leagues.
+      for (const i of p.impacts) i.signedRemaining = r2((i.side === 'me' ? 1 : -1) * remainingFor(i.projected, g));
       if (p === src || !p.game) continue;
       const own = p.game;
       if (own.homeAway === g.homeAway) {

@@ -190,9 +190,13 @@ describe('one view of each NFL game across leagues (review fixes)', () => {
   const T2 = '2026-11-29T20:05:00Z';
   const slot = (id: string, nflTeam: string, game: Game) =>
     ({ ...tmpl, projected: 20, player: { ...tmpl.player!, providerPlayerId: id, name: `${nflTeam} guy`, nflTeam }, game });
-  const league = (leagueId: string, at: string, starters: ReturnType<typeof slot>[]): LeagueCard => ({
+  /** A league refreshed at `at`, whose NFL scoreboard was fetched at `nflAt` (defaults to `at`). */
+  const league = (leagueId: string, at: string, starters: ReturnType<typeof slot>[], nflAt: string | null = at): LeagueCard => ({
     ...base, leagueId, leagueName: leagueId, lastSuccessAt: at,
-    matchup: { ...base.matchup!, me: { ...base.matchup!.me, starters }, opponent: { ...base.matchup!.opponent!, starters: [] } },
+    matchup: {
+      ...base.matchup!, me: { ...base.matchup!.me, starters }, opponent: { ...base.matchup!.opponent!, starters: [] },
+      ...(nflAt ? { nflFetchedAt: nflAt } : { nflFetchedAt: undefined }),
+    },
   });
   const game = (extra: Partial<Game>): Game => ({ nflGameId: 'G', state: 'in', kickoff: '2026-11-29T18:00:00Z', opponent: '', homeAway: 'home', ...extra });
   // ATL @ DET. League A (older) has the ATL player; league B (newer) has the DET player.
@@ -272,5 +276,31 @@ describe('one view of each NFL game across leagues (review fixes)', () => {
       league('B', T1, [det({ period: 1, clock: '12:00', teamScore: 0, opponentScore: 3 })]),
     ]);
     expect(r.players.every((x) => x.state === 'in')).toBe(true);
+  });
+
+  it('breaks ties by when the NFL scoreboard was fetched, not when the league refresh finished', () => {
+    // League B finished later (slow fantasy request) but its scoreboard is older: Q3 9:00 must not win.
+    const T0 = '2026-11-29T19:58:00Z';
+    const r = buildRooting([
+      league('A', T1, [det({ period: 3, clock: '4:00', teamScore: 21, opponentScore: 10 })], T1),
+      league('B', T2, [atl({ period: 3, clock: '9:00', teamScore: 10, opponentScore: 14 })], T0),
+    ]);
+    expect(summarizeGame(r.players)).toMatchObject({ game: { clock: '4:00' }, home: { abbr: 'DET', score: 21 } });
+    expect(r.players.find((x) => x.nflTeam === 'ATL')!.game).toMatchObject({ clock: '4:00', opponentScore: 21 });
+  });
+
+  it('recomputes every league\'s swing from the one resolved game clock', () => {
+    // Same 20-point projection, different leagues: B saw the game at kickoff, A saw Q4 0:30.
+    const r = buildRooting([
+      league('A', T2, [det({ period: 4, clock: '0:30', teamScore: 21, opponentScore: 10 })]),
+      league('B', T1, [atl({ state: 'pre' }), det({ state: 'pre' })]),
+    ]);
+    const a = r.players.find((x) => x.nflTeam === 'ATL')!;
+    const d = r.players.find((x) => x.nflTeam === 'DET')!;
+    expect(a.game).toMatchObject({ period: 4, clock: '0:30' });
+    // 20 × (0.5 min / 60 min) ≈ 0.17 left, for both players and both of DET's leagues.
+    expect(a.swing).toBe(0.17);
+    expect(d.impacts.map((i) => i.signedRemaining)).toEqual([0.17, 0.17]);
+    expect(d.swing).toBe(0.34);
   });
 });

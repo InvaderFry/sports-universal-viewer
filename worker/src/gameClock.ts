@@ -14,8 +14,13 @@ export function fractionRemaining(period?: number, clock?: string): number {
 /** Projected points still to come for one player slot (0 once his game is over). */
 export function remainingProjection(s: Pick<PlayerSlot, 'projected' | 'game' | 'player'>): number {
   if (!s.player || !s.game) return 0;
-  const proj = s.projected ?? 0;
-  if (s.game.state === 'post') return 0;
-  if (s.game.state === 'pre') return proj;
-  return proj * fractionRemaining(s.game.period, s.game.clock);
+  return remainingFor(s.projected, s.game);
+}
+
+/** A projection scaled by how much of the game is left. */
+export function remainingFor(projected: number | undefined, game: NonNullable<PlayerSlot['game']>): number {
+  const proj = projected ?? 0;
+  if (game.state === 'post') return 0;
+  if (game.state === 'pre') return proj;
+  return proj * fractionRemaining(game.period, game.clock);
 }

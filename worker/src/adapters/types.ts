@@ -84,6 +84,8 @@ export const MatchupSchema = z.object({
   status: z.enum(['pre', 'live', 'final', 'unknown']),
   scoringPeriodComplete: z.literal(true).optional(),
   nflStatusStale: z.literal(true).optional(),
+  /** When the NFL scoreboard behind this matchup's game info was fetched (ISO). */
+  nflFetchedAt: z.string().optional(),
   margin: z.number(),
   projectedMargin: z.number().optional(),
   /** As named on the platform (used when the config gives no display name). */
