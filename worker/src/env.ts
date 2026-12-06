@@ -19,4 +19,10 @@ export interface Env {
   UPSTREAM_TIMEOUT_MS?: string;
   /** Optional override of the per-league budget in /api/dashboard (ms). */
   LEAGUE_CALL_TIMEOUT_MS?: string;
+  /** Local replay mode only (ENV=dev): base URL of `pnpm dev:replay`'s fake ESPN server. */
+  REPLAY_URL?: string;
+  /** Replay mode: cap on cache freshness (s), so fast-forwarded recordings refresh often. Default 3. */
+  REPLAY_TTL_S?: string;
+  /** Replay mode: the replayed week (set by `pnpm dev:replay`). */
+  REPLAY_WEEK?: string;
 }

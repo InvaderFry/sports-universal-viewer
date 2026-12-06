@@ -6,6 +6,7 @@
     "build": "pnpm --filter web build && pnpm --filter worker gen:static",
     "dev": "pnpm --filter worker dev",
     "dev:web": "pnpm --filter web dev",
+    "dev:replay": "pnpm --filter worker dev:replay",
     "deploy": "pnpm build && pnpm --filter worker exec wrangler deploy",
     "test": "pnpm --filter worker test",
     "test:e2e": "pnpm --filter web test:e2e",

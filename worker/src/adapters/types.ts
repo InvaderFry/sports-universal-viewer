@@ -115,6 +115,15 @@ export const DashboardSchema = z.object({
   nextPollAt: z.string(),
   globalError: z.literal('auth').nullable().optional(),
   leagues: z.array(LeagueCardSchema),
+  /** Present only in local replay mode (`pnpm dev:replay`): the recording's clock. */
+  replay: z.object({
+    virtualTime: z.string(),
+    speed: z.number(),
+    playing: z.boolean(),
+    week: z.number().int(),
+    start: z.string(),
+    end: z.string(),
+  }).optional(),
 });
 export type Dashboard = z.infer<typeof DashboardSchema>;
 

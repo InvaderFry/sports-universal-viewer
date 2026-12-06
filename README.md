@@ -40,6 +40,7 @@ web/
 | `pnpm typecheck` | Type-checks the Worker, tests and scripts. |
 | `pnpm record:espn <leagueId\|all> [week] [--every s --count n]` | Records ESPN responses to `fixtures-raw/` (git-ignored). |
 | `pnpm sanitize:fixtures` | Anonymizes them into `worker/test/fixtures/espn/`. |
+| `pnpm dev:replay [--week n] [--speed x] [--from 13:00] [--fixtures raw\|sanitized]` | Runs the app on `localhost:8787` against a recorded game day instead of ESPN, with controls on `localhost:8790`. See [docs/SETUP.md §6](docs/SETUP.md#replay-a-recorded-game-day). |
 
 ## API (all behind Access + JWT verification)
 

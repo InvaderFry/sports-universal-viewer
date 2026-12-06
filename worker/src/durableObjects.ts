@@ -8,6 +8,7 @@ import { EspnClient, makeEspnAdapter, type EspnCreds, type EspnFetchTimings } fr
 import type { LeagueConfig, NflState } from './adapters/types';
 import type { Env } from './env';
 import { fetchNflState } from './nflState';
+import { currentKey, settingsKey, upstreamFor } from './replay';
 import { NflCache, SnapshotService, type CardRequest, type CardResult, type KvStore } from './snapshot';
 
 function kv(storage: DurableObjectStorage): KvStore {
@@ -32,21 +33,26 @@ export class LeagueDO extends DurableObject<Env> {
     const store = kv(ctx.storage);
     const nfl = () => this.env.NFL.get(this.env.NFL.idFromName('global'));
     let legacySeason: Promise<number | undefined> | undefined;
+    const upstream = upstreamFor(env);
     this.svc = new SnapshotService({
       store,
       now: Date.now,
+      ...(upstream.maxTtlS ? { maxTtlS: upstream.maxTtlS } : {}),
+      ...(upstream.replayUrl ? { currentKey: currentKey(upstream) } : {}),
       getNfl: (week, season) => nfl().state(week, season) as Promise<NflState>,
-      legacySeason: () => legacySeason ??= store.get<{ raw?: { seasonId?: number } }>('settings').then((settings) => settings?.raw?.seasonId),
+      // Pre-season-key storage only exists on deployed objects, never in a replay.
+      ...(upstream.replayUrl ? {} : { legacySeason: () => legacySeason ??= store.get<{ raw?: { seasonId?: number } }>('settings').then((settings) => settings?.raw?.seasonId) }),
       fetchMatchup: async (league: LeagueConfig, week, nflState) => {
         const r = this.req!;
         const timings: EspnFetchTimings = {};
         this.lastTimings = timings;
-        const adapter = makeEspnAdapter(new EspnClient(r.creds, { timeoutMs: r.timeoutMs }), {
+        const adapter = makeEspnAdapter(new EspnClient(r.creds, { timeoutMs: r.timeoutMs, base: upstream.espnBase }), {
           swid: r.creds.swid,
           timings,
           settingsStore: {
-            get: async () => (await store.get(`settings:${league.season}`)) ?? (await store.get('settings')),
-            put: (v) => store.put(`settings:${league.season}`, v),
+            get: async () => (await store.get(settingsKey(league.season, upstream)))
+              ?? (upstream.replayUrl ? undefined : await store.get('settings')),
+            put: (v) => store.put(settingsKey(league.season, upstream), v),
           },
           nflForWeek: (w, season) => nfl().state(w, season) as Promise<NflState>,
         });
@@ -76,7 +82,13 @@ export class NflDO extends DurableObject<Env> {
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
-    this.cache = new NflCache({ store: kv(ctx.storage), now: Date.now, fetch: (week, season) => fetchNflState({ week, season, timeoutMs: 2500 }) });
+    const upstream = upstreamFor(env);
+    this.cache = new NflCache({
+      store: kv(ctx.storage),
+      now: Date.now,
+      fetch: (week, season) => fetchNflState({ week, season, timeoutMs: 2500, url: upstream.scoreboardUrl }),
+      ...(upstream.maxTtlS ? { maxTtlS: upstream.maxTtlS } : {}),
+    });
   }
 
   async state(week?: number, season?: number): Promise<NflState> {

@@ -239,3 +239,24 @@ describe('NflCache', () => {
     await expect(cache.get(13)).rejects.toThrow('down');
   });
 });
+
+describe('replay mode: each replayed week has its own live slot', () => {
+  const service = (store: ReturnType<typeof memStore>, currentKey: string, fetchMatchup: () => Promise<Matchup>) =>
+    new SnapshotService({ store, now: () => T0, getNfl: async () => liveNfl, fetchMatchup, sleep: async () => {}, maxTtlS: 3, currentKey });
+
+  it("a --keep-state run of another week doesn't show the last week's matchup, retries or plays", async () => {
+    const store = memStore();
+    const w14 = await service(store, 'current-replay-w14', async () => matchup).getCard({ league });
+    expect(w14.card.matchup).not.toBeNull();
+    // Week 13 has no recording for this league: it must fail cleanly, not fall back to week 14.
+    const w13 = await service(store, 'current-replay-w13', async () => { throw new AdapterError('upstream', 'HTTP 404', 404); }).getCard({ league });
+    expect(w13.card).toMatchObject({ matchup: null, error: 'upstream', failCount: 1 });
+    expect(w13.feed).toEqual([]);
+    // Back to week 14 with the same storage: its own snapshot is still there, untouched by week 13's failure.
+    const again = await service(store, 'current-replay-w14', async () => { throw new AdapterError('upstream', 'down', 502); }).peek({ league });
+    expect(again.card.matchup?.scoringPeriodId).toBe(matchup.scoringPeriodId);
+    expect(again.card.failCount).toBe(0);
+    expect([...store.data.keys()].some((k) => k.includes(':current-replay-w14'))).toBe(true);
+    expect([...store.data.keys()].some((k) => k.endsWith(':current'))).toBe(false);
+  });
+});

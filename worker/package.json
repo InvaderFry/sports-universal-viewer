@@ -10,6 +10,7 @@
     "typecheck": "tsx scripts/gen-static.ts && tsc --noEmit",
     "record:espn": "tsx scripts/record-espn.ts",
     "sanitize:fixtures": "tsx scripts/sanitize-fixtures.ts",
+    "dev:replay": "tsx scripts/dev-replay.ts",
     "gen:static": "tsx scripts/gen-static.ts"
   },
   "dependencies": {
