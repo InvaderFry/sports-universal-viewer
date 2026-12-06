@@ -195,3 +195,22 @@ test('rooting sorts by NFL team full name with a header per team, or by player n
   const names = await page.locator('.rt-name').evaluateAll((els) => els.map((e) => e.firstChild?.textContent ?? ''));
   expect(names).toEqual([...names].sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base', numeric: true })));
 });
+
+test('rooting groups players by NFL game with a live score header', async ({ page }) => {
+  await page.route('**/api/dashboard', (route) => route.fulfill({ json: dashboard(12, [card(live)]) }));
+  await page.goto('/');
+  await page.getByRole('link', { name: 'Rooting' }).click();
+  await page.getByRole('tab', { name: /^All/ }).click();
+  await page.getByLabel('Sort players').selectOption('game');
+  const headers = page.locator('.game-header');
+  await expect(headers.first()).toBeVisible();
+  // The fixture has live games: the first group is live, shows "away @ home" and both scores.
+  await expect(headers.first()).toHaveClass(/game-live/);
+  await expect(headers.first()).toContainText('@');
+  await expect(headers.first().locator('.game-score')).toHaveCount(2);
+  await expect(headers.first()).toContainText(/\d+ players? · [+−]?\d+\.\d for you/);
+  // Finished games come after live and upcoming ones.
+  const states = await headers.evaluateAll((els) => els.map((e) => (e.classList.contains('game-live') ? 'in' : /Final/.test(e.textContent ?? '') ? 'post' : 'pre')));
+  const rank = { in: 0, pre: 1, post: 2 } as const;
+  expect(states.map((x) => rank[x])).toEqual(states.map((x) => rank[x]).sort((a, b) => a - b));
+});

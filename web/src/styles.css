@@ -262,10 +262,15 @@ select, .btn {
 .team-logo { width: 16px; height: 16px; object-fit: contain; flex: none; box-sizing: border-box; }
 /* Dark-mode only: a light backing behind logos that are too dark to see on a dark background. */
 .team-logo-dark { background: var(--logo-backing, transparent); padding: var(--logo-backing-pad, 0); border-radius: 4px; }
-.team-header { grid-column: 1 / -1; display: flex; align-items: center; gap: 7px; margin: 10px 0 -2px; padding-bottom: 5px; font-size: 14px; border-bottom: 2px solid var(--team, var(--line)); }
+.team-header { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 7px; margin: 10px 0 -2px; padding-bottom: 5px; font-size: 14px; border-bottom: 2px solid var(--team, var(--line)); }
 .rt-list > .team-header:first-child { margin-top: 0; }
-.team-header .muted { font-size: 12px; font-weight: 500; margin-left: auto; }
-.team-header .team-logo { width: 20px; height: 20px; }
+.team-header .header-meta { font-size: 12px; font-weight: 500; color: var(--muted); margin-left: auto; }
+.game-header { gap: 6px; }
+.game-header .team { font-size: 12px; }
+.game-score { font-variant-numeric: tabular-nums; }
+.game-when { font-size: 12px; font-weight: 500; color: var(--muted); }
+.game-live .game-when { color: var(--up); }
+.team-header > .team-logo, .team-header > .team-dot { width: 20px; height: 20px; }
 .team-dot { width: 10px; height: 10px; margin: 3px; border-radius: 50%; background: var(--team); box-shadow: 0 0 0 2px var(--team-alt); flex: none; }
 
 @media (max-width: 560px) {

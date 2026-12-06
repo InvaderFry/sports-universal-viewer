@@ -4,7 +4,8 @@ import { join } from 'node:path';
 import type { LeagueCard, Matchup } from '../src/adapters/types';
 import { parseEspnMatchup, summarizeLeagueSettings } from '../src/adapters/espn';
 import { parseScoreboard } from '../src/nflState';
-import { buildRooting, filterRooting, sortRooting } from '../src/rooting';
+import { buildRooting, filterRooting, gameKey, sortRooting, summarizeGame, type RootingPlayer } from '../src/rooting';
+import type { Game } from '../src/adapters/types';
 import { fractionRemaining, remainingProjection } from '../src/gameClock';
 import { SANITIZED_DIR } from '../scripts/lib';
 
@@ -122,5 +123,62 @@ describe('buildRooting edge cases', () => {
     expect(remainingProjection({ ...s, game: { ...m.me.starters[0].game!, state: 'pre' } })).toBe(20);
     expect(remainingProjection({ ...s, game: { ...m.me.starters[0].game!, state: 'in', period: 3, clock: '15:00' } })).toBe(10);
     expect(remainingProjection({ ...s, game: { ...m.me.starters[0].game!, state: 'post' } })).toBe(0);
+  });
+});
+
+describe('game sort', () => {
+  const g = (id: string, state: Game['state'], kickoff: string, extra: Partial<Game> = {}): Game =>
+    ({ nflGameId: id, state, kickoff, opponent: 'X', homeAway: 'home', ...extra });
+  const p = (name: string, nflTeam: string, swing: number, net: number, game?: Game): RootingPlayer =>
+    ({ ...rooting.players[0], key: name, name, nflTeam, swing, net, state: game?.state ?? 'bye', game });
+  const players = [
+    p('bye', 'TEN', 9, 0),
+    p('final-early', 'KC', 0, 5, g('f1', 'post', '2026-11-29T18:00:00Z')),
+    p('late', 'SF', 4, 0, g('u2', 'pre', '2026-11-29T21:25:00Z')),
+    p('slot1-small', 'BUF', 1, 0, g('u1a', 'pre', '2026-11-29T18:00:00Z')),
+    p('slot1-big', 'DAL', 9, 0, g('u1b', 'pre', '2026-11-29T18:00:00Z')),
+    p('live-home', 'DET', 3, 2, g('L', 'in', '2026-11-29T18:00:00Z', { homeAway: 'home', opponent: 'ATL', teamScore: 24, opponentScore: 17, period: 3 })),
+    p('live-away', 'ATL', 8, -4, g('L', 'in', '2026-11-29T18:00:00Z', { homeAway: 'away', opponent: 'DET', teamScore: 17, opponentScore: 24, period: 3 })),
+  ];
+
+  it('orders live, then upcoming by kickoff (bigger stake first on ties), then finished, then no game', () => {
+    expect(sortRooting(players, 'game').map((x) => x.name)).toEqual(
+      ['live-away', 'live-home', 'slot1-big', 'slot1-small', 'late', 'final-early', 'bye'],
+    );
+  });
+
+  it('keeps a game together under its most advanced state when leagues disagree', () => {
+    // One league still thinks the game is upcoming; the other has it live: the group sorts as live.
+    const lagging = p('lagging', 'DET', 1, 0, g('L', 'pre', '2026-11-29T18:00:00Z'));
+    const sorted = sortRooting([...players, lagging], 'game').map(gameKey);
+    expect(sorted.slice(0, 3)).toEqual(['L', 'L', 'L']);
+  });
+
+  it('summarizes a game as away @ home with scores, players and net for you', () => {
+    const s = summarizeGame(players.filter((x) => gameKey(x) === 'L'));
+    expect(s).toMatchObject({ away: { abbr: 'ATL', score: 17 }, home: { abbr: 'DET', score: 24 }, players: 2, net: -2, swing: 11 });
+    expect(summarizeGame([players[0]])).toEqual({ players: 1, net: 0, swing: 9 });
+  });
+});
+
+describe('NFL scores', () => {
+  it('reads scores once a game has started, not before kickoff', () => {
+    const ev = (state: string, home: string, away: string) => ({
+      id: state, date: '2026-11-29T18:00Z',
+      competitions: [{ status: { type: { state } }, competitors: [
+        { homeAway: 'home', score: home, team: { id: '8', abbreviation: 'DET' } },
+        { homeAway: 'away', score: away, team: { id: '1', abbreviation: 'ATL' } },
+      ] }],
+    });
+    const nfl = parseScoreboard({ season: { year: 2026 }, week: { number: 12 }, events: [ev('in', '24', '17'), ev('pre', '0', '0')] });
+    expect(nfl.games[0].home).toMatchObject({ abbr: 'DET', score: 24 });
+    expect(nfl.games[0].away).toMatchObject({ abbr: 'ATL', score: 17 });
+    expect(nfl.games[1].home.score).toBeUndefined();
+  });
+
+  it('puts the score on each player from their own side', () => {
+    const live = rooting.players.filter((x) => x.game?.state === 'in');
+    expect(live.length).toBeGreaterThan(0);
+    for (const x of live) expect(typeof x.game!.teamScore).toBe('number');
   });
 });

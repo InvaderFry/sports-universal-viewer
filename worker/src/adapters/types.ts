@@ -27,6 +27,9 @@ export const GameSchema = z.object({
   period: z.number().optional(),
   opponent: z.string(),
   homeAway: z.enum(['home', 'away']),
+  /** Live / final NFL score, from this player's team's side (absent before kickoff). */
+  teamScore: z.number().optional(),
+  opponentScore: z.number().optional(),
   kickoff: z.string(),
   possession: z.boolean().optional(),
   redZone: z.boolean().optional(),
@@ -119,8 +122,8 @@ export interface NflGame {
   kickoff: string; // ISO
   clock?: string;
   period?: number;
-  home: { teamId: string; abbr: string };
-  away: { teamId: string; abbr: string };
+  home: { teamId: string; abbr: string; score?: number };
+  away: { teamId: string; abbr: string; score?: number };
   possessionTeamId?: string;
   redZone?: boolean;
 }

@@ -156,7 +156,7 @@ export function buildRooting(cards: LeagueCard[], week?: number): Rooting {
   };
 }
 
-export type RootingSort = 'swing' | 'net' | 'kickoff' | 'team' | 'name';
+export type RootingSort = 'swing' | 'net' | 'kickoff' | 'team' | 'name' | 'game';
 
 const STATE_ORDER: Record<PlayerState, number> = { in: 0, pre: 1, unknown: 2, post: 3, bye: 4 };
 
@@ -167,6 +167,7 @@ const STATE_ORDER: Record<PlayerState, number> = { in: 0, pre: 1, unknown: 2, po
  * kickoff — by game time, live first.
  * team    — by NFL team full name A–Z (free agents last), most swing first within a team.
  * name    — by player name A–Z (so by first name).
+ * game    — grouped by NFL game (see gameOrder).
  */
 const byName = (a: string, b: string) => a.localeCompare(b, undefined, { sensitivity: 'base', numeric: true });
 /** Team order: A–Z by full name ("Las Vegas Raiders" before "Los Angeles Chargers"), free agents last. */
@@ -175,8 +176,83 @@ const byTeam = (a: RootingPlayer, b: RootingPlayer) => {
   return Number(ta === FREE_AGENTS) - Number(tb === FREE_AGENTS) || byName(ta, tb);
 };
 
+/** Group key for the game sort: the NFL game id, or 'none' for byes / unknown status. */
+export const gameKey = (p: RootingPlayer) => p.game?.nflGameId ?? 'none';
+
+const GAME_STATE_RANK = { in: 0, pre: 1, post: 2 } as const;
+const NO_GAME_RANK = 3;
+const GAME_PROGRESS = { pre: 1, in: 2, post: 3 } as const;
+const gameProgress = (g: Game) => GAME_PROGRESS[g.state];
+
+/**
+ * The most up-to-date view of each player's game in a group. Leagues refresh
+ * independently, so two players in one game can carry different snapshots:
+ * prefer the one furthest along (final > live > upcoming, then later quarter).
+ */
+function latestGame(players: RootingPlayer[]): Game | undefined {
+  let best: Game | undefined;
+  for (const p of players) {
+    const g = p.game;
+    if (!g) continue;
+    if (!best || gameProgress(g) > gameProgress(best) || (gameProgress(g) === gameProgress(best) && (g.period ?? 0) > (best.period ?? 0))) best = g;
+  }
+  return best;
+}
+
+/**
+ * Game sort: live games first, then upcoming by kickoff, then finished games,
+ * then players with no game (bye / unknown). Games kicking off together are
+ * ordered by how many points you still have riding on them. Inside a game the
+ * away team's players come first (as in "ATL @ DET"), each by swing left.
+ */
+function gameOrder(players: RootingPlayer[]): RootingPlayer[] {
+  const groups = new Map<string, RootingPlayer[]>();
+  for (const p of players) groups.set(gameKey(p), [...(groups.get(gameKey(p)) ?? []), p]);
+  const meta = new Map(
+    [...groups].map(([k, ps]) => {
+      const g = latestGame(ps);
+      return [k, { rank: g ? GAME_STATE_RANK[g.state] : NO_GAME_RANK, kickoff: g?.kickoff ?? '', swing: ps.reduce((s, p) => s + p.swing, 0) }];
+    }),
+  );
+  const side = (p: RootingPlayer) => (p.game?.homeAway === 'home' ? 1 : 0);
+  return [...players].sort((a, b) => {
+    const [ka, kb] = [gameKey(a), gameKey(b)];
+    if (ka !== kb) {
+      const [ma, mb] = [meta.get(ka)!, meta.get(kb)!];
+      return ma.rank - mb.rank || ma.kickoff.localeCompare(mb.kickoff) || mb.swing - ma.swing || ka.localeCompare(kb);
+    }
+    return side(a) - side(b) || b.swing - a.swing || byName(a.name, b.name);
+  });
+}
+
+export interface GameSummary {
+  /** Absent for the bye / unknown group. */
+  game?: Game;
+  away?: { abbr: string; score?: number };
+  home?: { abbr: string; score?: number };
+  players: number;
+  /** Signed points so far for you, summed over the players in this game. */
+  net: number;
+  /** Projected points still riding on this game. */
+  swing: number;
+}
+
+/** Header data for one game group (players sharing gameKey). */
+export function summarizeGame(players: RootingPlayer[]): GameSummary {
+  const net = r2(players.reduce((s, p) => s + p.net, 0));
+  const swing = r2(players.reduce((s, p) => s + p.swing, 0));
+  const g = latestGame(players);
+  const p = players.find((x) => x.game === g);
+  if (!g || !p) return { players: players.length, net, swing };
+  const mine = { abbr: p.nflTeam, ...(g.teamScore !== undefined ? { score: g.teamScore } : {}) };
+  const theirs = { abbr: g.opponent, ...(g.opponentScore !== undefined ? { score: g.opponentScore } : {}) };
+  const [away, home] = g.homeAway === 'home' ? [theirs, mine] : [mine, theirs];
+  return { game: g, away, home, players: players.length, net, swing };
+}
+
 export function sortRooting(players: RootingPlayer[], by: RootingSort): RootingPlayer[] {
-  const cmp: Record<RootingSort, (a: RootingPlayer, b: RootingPlayer) => number> = {
+  if (by === 'game') return gameOrder(players);
+  const cmp: Record<Exclude<RootingSort, 'game'>, (a: RootingPlayer, b: RootingPlayer) => number> = {
     swing: (a, b) => STATE_ORDER[a.state] - STATE_ORDER[b.state] || b.swing - a.swing || Math.abs(b.net) - Math.abs(a.net) || a.name.localeCompare(b.name),
     net: (a, b) => Math.abs(b.net) - Math.abs(a.net) || b.swing - a.swing || a.name.localeCompare(b.name),
     kickoff: (a, b) =>

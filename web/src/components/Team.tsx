@@ -52,7 +52,7 @@ export function TeamHeader({ abbr, count }: { abbr: string; count: number }) {
     <h3 className="team-header" style={team ? teamStyle(team.abbr) : undefined}>
       {team && <TeamLogo key={team.abbr} abbr={team.abbr} />}
       {nflTeamName(abbr)}
-      <span className="muted">{count} {count === 1 ? 'player' : 'players'}</span>
+      <span className="header-meta">{count} {count === 1 ? 'player' : 'players'}</span>
     </h3>
   );
 }

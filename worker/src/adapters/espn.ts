@@ -188,12 +188,15 @@ function parseEntry(entry: any, week: number, games: ReturnType<typeof gamesByTe
   const g = games?.get(String(proTeamId));
   if (g) {
     const opp = g.side === 'home' ? g.game.away : g.game.home;
+    const own = g.side === 'home' ? g.game.home : g.game.away;
     slot.game = {
       nflGameId: g.game.id,
       state: g.game.state,
       opponent: opp.abbr,
       homeAway: g.side,
       kickoff: g.game.kickoff,
+      ...(own.score !== undefined ? { teamScore: own.score } : {}),
+      ...(opp.score !== undefined ? { opponentScore: opp.score } : {}),
       ...(g.game.clock ? { clock: g.game.clock } : {}),
       ...(g.game.period ? { period: g.game.period } : {}),
       ...(g.game.state === 'in' && g.game.possessionTeamId ? { possession: g.game.possessionTeamId === String(proTeamId) } : {}),
