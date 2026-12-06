@@ -258,7 +258,7 @@ No settings UI in v1. Configuration lives in the repo and in secrets.
 - `.gitignore` from the first commit: `.dev.vars`, `.wrangler/`, and the whole **`fixtures-raw/`** directory.
 - **Fixture recorder:** `pnpm record:espn <leagueId> <scoringPeriodId>` **always** writes raw JSON to `fixtures-raw/` (git-ignored as a directory, not by filename pattern). A separate `pnpm sanitize:fixtures` step anonymizes team names, owner names and IDs, league names, and SWID-like values, and writes to `test/fixtures/espn/`. Only that folder is committed. A test (or pre-commit check) fails if anything in `test/fixtures/` contains my real league ID, SWID, or team names.
 - Record **several snapshots a few minutes apart during a live game** so replays show real score movement, plus **playoff snapshots** (including week 2 of a two-week round, if any league uses them).
-- **Mock mode** (`MOCK=1`): replays the recorded snapshots on a timer, for UI work midweek or in the offseason. It also supports forcing one league into each error state to test isolation.
+- **Mock mode** (built as `pnpm dev:replay`, see docs/SETUP.md §6): replays the recorded snapshots on a timer, for UI work midweek or in the offseason. It uses a fake ESPN server, and `?simulate=` still forces each error state to test isolation.
 - Adapter unit tests on fixtures; zod contract test on every adapter's output.
 
 ## 10. Phases and acceptance criteria

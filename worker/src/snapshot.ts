@@ -76,6 +76,8 @@ export interface SnapshotDeps {
   legacySeason?: () => Promise<number | undefined>;
   fetchMatchup: (league: LeagueConfig, week: number | undefined, nfl: NflState) => Promise<Matchup>;
   sleep?: (ms: number) => Promise<void>;
+  /** Cap on every freshness TTL (s). Local replay mode only, where recorded time runs fast. */
+  maxTtlS?: number;
 }
 
 const NO_RETRY: RetryState = { failCount: 0, nextRetryAt: null, lastError: null, lastErrorAt: null };
@@ -182,8 +184,8 @@ export class SnapshotService {
       const matchup = await this.deps.fetchMatchup(req.league, req.week, nflForParse);
       const finishedPastWeek = Boolean(req.week) && (matchup.status === 'final' || matchup.scoringPeriodComplete)
         && nfl !== null && !nfl.stale && !nfl.anyLive && nfl.nextKickoff === null;
-      const ttlS = finishedPastWeek ? FINAL_WEEK_TTL_S
-        : matchup.status === 'unknown' || matchup.nflStatusStale || !nfl || nfl.stale ? 60 : freshnessTtlSeconds(nfl, new Date(now));
+      const ttlS = Math.min(this.deps.maxTtlS ?? Infinity, finishedPastWeek ? FINAL_WEEK_TTL_S
+        : matchup.status === 'unknown' || matchup.nflStatusStale || !nfl || nfl.stale ? 60 : freshnessTtlSeconds(nfl, new Date(now)));
       const done = this.deps.now();
       const prev = await this.loadLast(key);
       const last: LastGood = {
@@ -301,7 +303,7 @@ export class NflCache {
   private inflight = new Map<string, Promise<NflState>>();
 
   constructor(
-    private deps: { store: KvStore; now: () => number; fetch: (week?: number, season?: number) => Promise<NflState> },
+    private deps: { store: KvStore; now: () => number; fetch: (week?: number, season?: number) => Promise<NflState>; maxTtlS?: number },
   ) {}
 
   async get(week?: number, season?: number): Promise<NflState> {
@@ -319,7 +321,7 @@ export class NflCache {
         try {
           const state = await this.deps.fetch(week, season);
           const t = this.deps.now();
-          const entry = { state, freshUntil: t + freshnessTtlSeconds(state, new Date(t)) * 1000 };
+          const entry = { state, freshUntil: t + Math.min(this.deps.maxTtlS ?? Infinity, freshnessTtlSeconds(state, new Date(t))) * 1000 };
           this.mem.set(key, entry);
           await this.deps.store.put(`nfl:${key}`, entry);
           return state;
@@ -339,10 +341,10 @@ export class NflCache {
 }
 
 /** Server-directed poll time (plan §3.4). */
-export function computeNextPollAt(results: Pick<CardResult, 'freshUntil' | 'nextRetryAt' | 'nfl'>[], now: number, rand = Math.random): number {
+export function computeNextPollAt(results: Pick<CardResult, 'freshUntil' | 'nextRetryAt' | 'nfl'>[], now: number, rand = Math.random, minMs = 15_000): number {
   const candidates: number[] = [];
   for (const r of results) {
-    if (r.freshUntil && r.freshUntil > now) candidates.push(r.freshUntil + 1500 + Math.floor(rand() * 1500));
+    if (r.freshUntil && r.freshUntil > now) candidates.push(r.freshUntil + (minMs < 15_000 ? 250 : 1500 + Math.floor(rand() * 1500)));
     if (r.nextRetryAt && r.nextRetryAt > now) candidates.push(r.nextRetryAt + 500);
     if (r.nfl?.nextKickoff) {
       const k = Date.parse(r.nfl.nextKickoff);
@@ -350,5 +352,5 @@ export function computeNextPollAt(results: Pick<CardResult, 'freshUntil' | 'next
     }
   }
   const next = candidates.length ? Math.min(...candidates) : now + 60_000;
-  return Math.min(now + 15 * 60_000, Math.max(now + 15_000, next));
+  return Math.min(now + 15 * 60_000, Math.max(now + minMs, next));
 }

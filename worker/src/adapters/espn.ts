@@ -345,12 +345,12 @@ export function espnHeaders(creds: EspnCreds): Record<string, string> {
   return { Cookie: `espn_s2=${creds.espnS2}; SWID=${creds.swid}` };
 }
 
-export function settingsUrl(league: Pick<LeagueConfig, 'leagueId' | 'season'>): string {
-  return `${ESPN_BASE}/seasons/${league.season}/segments/0/leagues/${league.leagueId}?view=mSettings&view=mTeam`;
+export function settingsUrl(league: Pick<LeagueConfig, 'leagueId' | 'season'>, base = ESPN_BASE): string {
+  return `${base}/seasons/${league.season}/segments/0/leagues/${league.leagueId}?view=mSettings&view=mTeam`;
 }
 
-export function liveUrl(league: Pick<LeagueConfig, 'leagueId' | 'season'>, scoringPeriodId: number): string {
-  return `${ESPN_BASE}/seasons/${league.season}/segments/0/leagues/${league.leagueId}?scoringPeriodId=${scoringPeriodId}&view=mMatchupScore&view=mScoreboard`;
+export function liveUrl(league: Pick<LeagueConfig, 'leagueId' | 'season'>, scoringPeriodId: number, base = ESPN_BASE): string {
+  return `${base}/seasons/${league.season}/segments/0/leagues/${league.leagueId}?scoringPeriodId=${scoringPeriodId}&view=mMatchupScore&view=mScoreboard`;
 }
 
 /**
@@ -394,7 +394,8 @@ export function slimSettings(raw: any): any {
 export class EspnClient {
   constructor(
     private creds: EspnCreds,
-    private opts: { timeoutMs?: number } = {},
+    /** `base` replaces ESPN_BASE (local replay mode only). */
+    private opts: { timeoutMs?: number; base?: string } = {},
   ) {}
 
   private get timeoutMs() {
@@ -402,13 +403,13 @@ export class EspnClient {
   }
 
   async fetchSettings(league: Pick<LeagueConfig, 'leagueId' | 'season'>, timings?: EspnFetchTimings): Promise<any> {
-    const res = await fetchJson(settingsUrl(league), { headers: espnHeaders(this.creds), timeoutMs: this.timeoutMs });
+    const res = await fetchJson(settingsUrl(league, this.opts.base), { headers: espnHeaders(this.creds), timeoutMs: this.timeoutMs });
     if (timings) timings.settings = { upstreamMs: res.upstreamMs, bytes: res.bytes, cached: false };
     return res.json;
   }
 
   async getLive(league: LeagueConfig, scoringPeriodId: number, matchupPeriodId: number, teamId?: string, timings?: EspnFetchTimings): Promise<FetchJsonResult> {
-    const res = await fetchJson(liveUrl(league, scoringPeriodId), {
+    const res = await fetchJson(liveUrl(league, scoringPeriodId, this.opts.base), {
       headers: { ...espnHeaders(this.creds), 'X-Fantasy-Filter': liveFilter(matchupPeriodId, teamId) },
       timeoutMs: this.timeoutMs,
     });

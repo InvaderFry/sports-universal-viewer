@@ -21,6 +21,9 @@ const THEME_UI: Record<ThemeChoice, { icon: string; label: string }> = {
   dark: { icon: '☾', label: 'Dark' },
 };
 
+const replayClock = (iso: string) =>
+  new Date(iso).toLocaleTimeString('en-US', { timeZone: 'America/New_York', weekday: 'short', hour: 'numeric', minute: '2-digit' }) + ' ET';
+
 export function App() {
   const now = useNow();
   const hash = useHashRoute();
@@ -39,7 +42,8 @@ export function App() {
       const d = query.state.data;
       if (query.state.error instanceof LoginRequired || query.state.error instanceof SetupNeeded) return false;
       if (!d) return 30_000;
-      return Math.max(15_000, Date.parse(d.nextPollAt) - Date.now());
+      // Replay mode (`pnpm dev:replay`) may run recorded time at 10× or more.
+      return Math.max(d.replay ? 2_000 : 15_000, Date.parse(d.nextPollAt) - Date.now());
     },
     refetchIntervalInBackground: false,
     refetchOnWindowFocus: 'always',
@@ -150,6 +154,12 @@ export function App() {
         </div>
       )}
       {SIMULATE && <div className="banner banner-warn">Test mode: simulating {SIMULATE}</div>}
+      {q.data?.replay && (
+        <div className="banner banner-warn" role="status">
+          Replay: week {q.data.replay.week} at {replayClock(q.data.replay.virtualTime)}
+          {q.data.replay.playing ? ` · ${q.data.replay.speed}×` : ' · paused'}
+        </div>
+      )}
       {q.data?.globalError === 'auth' && (
         <div className="banner banner-bad">ESPN login expired. Update the ESPN_S2 / ESPN_SWID secrets in Cloudflare.</div>
       )}

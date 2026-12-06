@@ -129,6 +129,50 @@ pnpm dev
 
 `http://localhost:8787` skips Access **only** because `ENV=dev` and the host is localhost.
 
+### Replay a recorded game day
+
+Replay mode runs the app against a recorded Sunday instead of live ESPN. Use it for live testing midweek, in the offseason, or for demos.
+
+**1. Record the day.** Start the recorder on your machine before the 1 p.m. ET kickoffs. It needs the cookies in `.dev.vars`.
+
+```bash
+pnpm record:espn all --every 60 --count 660
+```
+
+This takes one snapshot a minute for about 11 hours, through the end of the night game. A full day of three leagues is roughly 850 MB in `fixtures-raw/`, which is git-ignored. To halve that, use `--every 120 --count 330`. Keep the machine awake for the whole run: on a Mac, put `caffeinate -i` in front of the command; on Windows, turn off sleep. For Monday night, run it again on Monday with a smaller `--count`: the snapshots go into the same week's folder.
+
+**2. Replay it.** Build the app first if you haven't:
+
+```bash
+pnpm build
+```
+
+```bash
+pnpm dev:replay --speed 10 --from 13:00
+```
+
+- **App:** `http://localhost:8787`. A **Replay** banner shows the recording's clock.
+- **Controls:** `http://localhost:8790` has play, pause, speed, a timeline, and buttons to jump to the 1:00, 4:05, 4:25 and 8:20 kickoffs.
+
+At 10×, a full Sunday replays in about an hour. The app refreshes every few seconds.
+
+| Option | Meaning |
+|---|---|
+| `--week 14` | Which recorded week to replay (default: the latest). Other recorded weeks still show their final scores in the week picker. |
+| `--speed 10` | 1 = real time. Can be changed in the controls. |
+| `--from 4:25pm` | Where to start: an Eastern time on the recording's day (`13:00`, `4:25pm`, `mon 20:15`), `+30m` from the start, or an ISO time. |
+| `--paused` | Start paused. |
+| `--fixtures sanitized` | Replay the anonymized copies in `worker/test/fixtures/espn/` (League A, Team 1…), which are safe to show anyone. The default is `raw`, your real leagues from `fixtures-raw/`, whenever that folder exists. |
+| `--team 3` | Sanitized only: which team is "you" in every league (default 1). |
+| `--keep-state` | Keep the last run's stored data. By default each run starts clean. |
+
+**How it works:**
+
+- **Only the data source changes.** `worker/scripts/replay-server.ts` stands in for ESPN's fantasy API and NFL scoreboard. `wrangler dev` runs with `REPLAY_URL` pointing at it, so the Durable Objects, caching, Plays feed, recaps, rooting and polling all run exactly as on a live Sunday. The `?simulate=` failure states still work on top.
+- **Each request gets the newest snapshot at or before the replay clock.** Kickoff times are shifted so "next kickoff" lines up with the replay.
+- **Replay mode only affects local dev.** The Worker uses `REPLAY_URL` only when `ENV=dev`, and `wrangler.toml` sets `ENV=prod` for deploys. The run never receives your `ESPN_S2` cookie. Its settings and storage live in `worker/.wrangler/replay/`, apart from normal `pnpm dev`.
+- **Jumping backwards:** scores follow the clock, but the Plays feed keeps the plays it already showed. Restart `pnpm dev:replay` for a clean feed.
+
 ## 7. Phase 0 checks (during a live game)
 
 | Check | How |

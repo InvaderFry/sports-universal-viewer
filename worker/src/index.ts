@@ -3,7 +3,7 @@
 // well inside the 10 ms CPU budget of Workers Free.
 import { Hono } from 'hono';
 import { AdapterError } from './adapters/errors';
-import { EspnClient, matchupPeriodFor, resolveMyTeamId, summarizeLeagueSettings, type EspnFetchTimings } from './adapters/espn';
+import { EspnClient, matchupPeriodFor, resolveMyTeamId, summarizeLeagueSettings, type EspnCreds, type EspnFetchTimings } from './adapters/espn';
 import type { Dashboard, LeagueConfig } from './adapters/types';
 import { AuthError, getCurrentUser } from './auth';
 import { buildCtx, ConfigError, type Ctx } from './config';
@@ -12,6 +12,7 @@ import { computeNextPollAt, type CardResult, type Simulate } from './snapshot';
 import { buildRooting } from './rooting';
 import type { FeedEvent } from './feed';
 import type { MatchupRecap } from './recap';
+import { replayStatus, upstreamFor } from './replay';
 
 type App = { Bindings: Env; Variables: { ctx: Ctx } };
 const app = new Hono<App>();
@@ -22,6 +23,11 @@ const SIMULATE_KINDS: Simulate[] = ['error', 'never', 'auth', 'hang'];
 
 const upstreamTimeoutMs = (env: Env) => Number(env.UPSTREAM_TIMEOUT_MS ?? 6000);
 const leagueCallTimeoutMs = (env: Env) => Number(env.LEAGUE_CALL_TIMEOUT_MS ?? LEAGUE_CALL_TIMEOUT_MS);
+/** Replay mode polls faster: recorded time may run at 10× or more. */
+const nextPollAt = (env: Env, results: CardResult[], now: number) =>
+  new Date(computeNextPollAt(results, now, Math.random, upstreamFor(env).replayUrl ? 2000 : undefined)).toISOString();
+const espnClient = (env: Env, creds: EspnCreds) =>
+  new EspnClient(creds, { timeoutMs: upstreamTimeoutMs(env), base: upstreamFor(env).espnBase });
 
 app.use('/api/*', async (c, next) => {
   // Private data: never cache in browsers, the service worker, or shared proxies.
@@ -115,13 +121,16 @@ app.get('/api/dashboard', async (c) => {
   const ctx = c.get('ctx');
   const week = weekParam(c.req.query('week'));
   const sim = parseSimulate(c.req.query('simulate'));
-  const results = await Promise.all(ctx.leagues.map((l) => leagueCard(c.env, ctx, l, week, sim.get(l.leagueId))));
+  const [results, replay] = await Promise.all([
+    Promise.all(ctx.leagues.map((l) => leagueCard(c.env, ctx, l, week, sim.get(l.leagueId)))),
+    replayStatus(upstreamFor(c.env)),
+  ]);
   const now = Date.now();
   const nflWeek = dashboardWeek(results, week);
   const body: Dashboard & { feed: FeedEvent[]; recaps: Record<string, MatchupRecap>; timings: Record<string, unknown> } = {
     nflWeek,
     generatedAt: new Date(now).toISOString(),
-    nextPollAt: new Date(computeNextPollAt(results, now)).toISOString(),
+    nextPollAt: nextPollAt(c.env, results, now),
     globalError: results.some((r) => r.card.error === 'auth') ? 'auth' : null,
     leagues: results.map((r) => r.card),
     // Per-player point changes from every league, newest first (grouped into plays client-side).
@@ -129,6 +138,7 @@ app.get('/api/dashboard', async (c) => {
       .sort((a, b) => b.at.localeCompare(a.at)),
     recaps: Object.fromEntries(results.flatMap((r) => r.recap && (!week || r.recap.week === week) ? [[r.card.leagueId, r.recap]] : [])),
     timings: Object.fromEntries(results.map((r) => [r.card.leagueId, { refreshed: r.refreshed, ...((r as any).timings ?? {}) }])),
+    ...(replay ? { replay } : {}),
   };
   return c.json(body);
 });
@@ -141,7 +151,7 @@ app.get('/api/rooting', async (c) => {
   const now = Date.now();
   return c.json({
     generatedAt: new Date(now).toISOString(),
-    nextPollAt: new Date(computeNextPollAt(results, now)).toISOString(),
+    nextPollAt: nextPollAt(c.env, results, now),
     ...buildRooting(results.map((r) => r.card), week),
   });
 });
@@ -153,7 +163,7 @@ app.get('/api/matchup/:provider/:leagueId', async (c) => {
   if (!league) return c.json({ error: 'not_found', detail: 'league not configured' }, 404);
   const r = await leagueCard(c.env, ctx, league, weekParam(c.req.query('week')));
   const now = Date.now();
-  return c.json({ card: r.card, nextPollAt: new Date(computeNextPollAt([r], now)).toISOString(), generatedAt: new Date(now).toISOString() });
+  return c.json({ card: r.card, nextPollAt: nextPollAt(c.env, [r], now), generatedAt: new Date(now).toISOString() });
 });
 
 app.get('/api/leagues', (c) => {
@@ -195,7 +205,7 @@ app.get('/api/health', async (c) => {
 app.get('/api/phase0/settings', async (c) => {
   const ctx = c.get('ctx');
   const creds = ctx.credsFor('espn');
-  const client = new EspnClient(creds, { timeoutMs: upstreamTimeoutMs(c.env) });
+  const client = espnClient(c.env, creds);
   const swidNorm = creds.swid.replace(/[{}]/g, '').toLowerCase();
   const results = await Promise.allSettled(
     ctx.leagues.filter((l) => l.provider === 'espn').map(async (league) => {
@@ -220,7 +230,7 @@ app.get('/api/raw/espn/:leagueId', async (c) => {
   const league = ctx.leagues.find((l) => l.provider === 'espn' && l.leagueId === c.req.param('leagueId'));
   if (!league) return c.json({ error: 'not_found' }, 404);
   const creds = ctx.credsFor('espn');
-  const client = new EspnClient(creds, { timeoutMs: upstreamTimeoutMs(c.env) });
+  const client = espnClient(c.env, creds);
   const timings: EspnFetchTimings = {};
   const summary = summarizeLeagueSettings(await client.fetchSettings(league, timings));
   const w = weekParam(c.req.query('week')) ?? summary.currentScoringPeriod;
