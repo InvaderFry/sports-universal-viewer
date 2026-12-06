@@ -200,9 +200,8 @@ function parseEntry(entry: any, week: number, games: ReturnType<typeof gamesByTe
       ...(g.game.clock ? { clock: g.game.clock } : {}),
       ...(g.game.period ? { period: g.game.period } : {}),
       ...(g.game.state === 'in' && g.game.possessionTeamId ? { possession: g.game.possessionTeamId === String(proTeamId) } : {}),
-      ...(g.game.state === 'in' && g.game.redZone !== undefined && g.game.possessionTeamId === String(proTeamId)
-        ? { redZone: g.game.redZone }
-        : {}),
+      // Game-level, the same for both teams: "the team with the ball is in the red zone".
+      ...(g.game.state === 'in' && g.game.redZone !== undefined && g.game.possessionTeamId ? { redZone: g.game.redZone } : {}),
     };
   }
   return slot;

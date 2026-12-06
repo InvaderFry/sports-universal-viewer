@@ -50,7 +50,7 @@ function Row({ p, showWeek }: { p: RootingPlayer; showWeek: boolean }) {
             <span className="pl-game">
               <GameLine game={p.game} unknown={p.state === 'unknown'} />
               {live && p.game?.possession && <span className="dot" aria-label="has the ball" />}
-              {live && p.game?.redZone && <span className="rz">RZ</span>}
+              {live && p.game?.possession && p.game?.redZone && <span className="rz">RZ</span>}
             </span>
           </div>
         </div>

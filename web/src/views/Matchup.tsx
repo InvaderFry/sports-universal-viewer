@@ -20,7 +20,7 @@ function Player({ s, align, mine }: { s: PlayerSlot | undefined; align: 'left' |
           <span className="pl-game">
             {s.player && <GameLine game={g} unknown={s.gameStatus === 'unknown'} />}
             {live && g?.possession && <span className="dot" title="Has the ball" aria-label="has the ball" />}
-            {live && g?.redZone && <span className="rz" title="Red zone">RZ</span>}
+            {live && g?.possession && g?.redZone && <span className="rz" title="Red zone">RZ</span>}
           </span>
         </div>
       </div>

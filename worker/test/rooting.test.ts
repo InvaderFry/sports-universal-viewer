@@ -210,8 +210,46 @@ describe('one view of each NFL game across leagues (review fixes)', () => {
     expect(s.home).toEqual({ abbr: 'DET', score: 21 });
     // The ATL player now sees the same game from his side: scores swapped, DET has the ball.
     const a = r.players.find((x) => x.nflTeam === 'ATL')!;
-    expect(a.game).toMatchObject({ homeAway: 'away', opponent: 'DET', clock: '4:00', teamScore: 10, opponentScore: 21, possession: false });
-    expect(a.game!.redZone).toBeUndefined();
+    // redZone is game-level: DET is in the red zone, so ATL's row says so too, without the ball.
+    expect(a.game).toMatchObject({ homeAway: 'away', opponent: 'DET', clock: '4:00', teamScore: 10, opponentScore: 21, possession: false, redZone: true });
+  });
+
+  it('keeps possession and red zone when the chosen snapshot is from the other sideline', () => {
+    // Same moment from both sides: ATL has the ball in the red zone. DET's snapshot gets picked (tie).
+    const moment = { period: 2, clock: '1:10', redZone: true };
+    const r = buildRooting([
+      league('A', T1, [det({ ...moment, possession: false, teamScore: 7, opponentScore: 3 })]),
+      league('B', T1, [atl({ ...moment, possession: true, teamScore: 3, opponentScore: 7 })]),
+    ]);
+    const a = r.players.find((x) => x.nflTeam === 'ATL')!;
+    const d = r.players.find((x) => x.nflTeam === 'DET')!;
+    expect(a.game).toMatchObject({ possession: true, redZone: true });
+    expect(d.game).toMatchObject({ possession: false, redZone: true });
+  });
+
+  it('keeps the most advanced snapshot when the same player is in two leagues', () => {
+    // The league that refreshed later still carries an older NFL scoreboard (live); the earlier one has Final.
+    const r = buildRooting([
+      league('A', T1, [atl({ state: 'post', teamScore: 17, opponentScore: 27 })]),
+      league('B', T2, [atl({ period: 4, clock: '2:00', teamScore: 17, opponentScore: 24 })]),
+    ]);
+    expect(r.players).toHaveLength(1);
+    expect(r.players[0].state).toBe('post');
+    expect(r.players[0].game).toMatchObject({ state: 'post', opponentScore: 27 });
+    expect(filterRooting(r.players, 'remaining')).toEqual([]);
+  });
+
+  it('clears swing for the player whose snapshot says final, across all his leagues', () => {
+    // DET guy: Final in league A, still live in league B (older). He is the source of the Final snapshot.
+    const r = buildRooting([
+      league('A', T2, [det({ state: 'post', teamScore: 27, opponentScore: 17 })]),
+      league('B', T1, [det({ period: 4, clock: '5:00', teamScore: 24, opponentScore: 17 })]),
+    ]);
+    const d = r.players.find((x) => x.nflTeam === 'DET')!;
+    expect(d.state).toBe('post');
+    expect(d.impacts).toHaveLength(2);
+    expect(d.impacts.every((i) => i.signedRemaining === 0)).toBe(true);
+    expect(d.swing).toBe(0);
   });
 
   it('resolves a game as final before filtering, so a live-looking teammate is not left showing "live"', () => {

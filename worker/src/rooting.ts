@@ -109,14 +109,24 @@ export function buildRooting(cards: LeagueCard[], week?: number): Rooting {
           };
           byKey.set(periodKey, p);
           gameAsOf.set(periodKey, asOf);
-        } else if (asOf > (gameAsOf.get(periodKey) ?? 0)) {
-          if (s.game) p.game = s.game;
-          else delete p.game;
-          p.state = state;
-          p.gameAsOf = asOf;
-          if (s.player.injuryStatus) p.injuryStatus = s.player.injuryStatus;
-          else delete p.injuryStatus;
-          gameAsOf.set(periodKey, asOf);
+        } else {
+          // Same player in another league. Injury news follows the freshest
+          // refresh; the game follows the most advanced snapshot (a league can
+          // refresh later yet still carry an older NFL scoreboard).
+          const prevAsOf = gameAsOf.get(periodKey) ?? 0;
+          if (asOf > prevAsOf) {
+            if (s.player.injuryStatus) p.injuryStatus = s.player.injuryStatus;
+            else delete p.injuryStatus;
+            gameAsOf.set(periodKey, asOf);
+          }
+          const takeGame = s.game
+            ? !p.game || newer({ game: s.game, asOf }, { game: p.game, asOf: p.gameAsOf ?? 0 })
+            : !p.game && asOf > (p.gameAsOf ?? 0); // never trade a known game for "unknown"
+          if (takeGame) {
+            if (s.game) p.game = s.game;
+            p.state = state;
+            p.gameAsOf = asOf;
+          }
         }
         const rem = remainingProjection(s);
         p.impacts.push({
@@ -227,27 +237,29 @@ function resolveGames(players: RootingPlayer[]): void {
     const src = latestGame(group)!;
     const g = src.game!;
     for (const p of group) {
+      // A finished game can't move anyone's matchups any more, including the
+      // source player's impacts from leagues that still showed it live.
+      if (g.state === 'post') for (const i of p.impacts) i.signedRemaining = 0;
       if (p === src || !p.game) continue;
       const own = p.game;
       if (own.homeAway === g.homeAway) {
         p.game = { ...g };
       } else {
-        // Same game from the other side: swap the scores. Possession flips only
-        // when the source team has the ball (false can also mean "nobody").
-        const { possession, redZone, teamScore, opponentScore, ...shared } = g;
+        // Same game from the other side: swap the scores and flip possession
+        // (false always means the opponent has the ball: it is only set when
+        // ESPN names a team). redZone is game-level, so it carries over as is.
+        const { possession, teamScore, opponentScore, ...shared } = g;
         p.game = {
           ...shared,
           homeAway: own.homeAway,
           opponent: own.opponent,
           ...(opponentScore !== undefined ? { teamScore: opponentScore } : {}),
           ...(teamScore !== undefined ? { opponentScore: teamScore } : {}),
-          ...(possession ? { possession: false } : {}),
+          ...(possession !== undefined ? { possession: !possession } : {}),
         };
       }
       p.gameAsOf = src.gameAsOf;
       p.state = g.state;
-      // A finished game can't move anyone's matchups any more.
-      if (g.state === 'post') for (const i of p.impacts) i.signedRemaining = 0;
     }
   }
 }

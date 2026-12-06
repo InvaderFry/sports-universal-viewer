@@ -31,7 +31,9 @@ export const GameSchema = z.object({
   teamScore: z.number().optional(),
   opponentScore: z.number().optional(),
   kickoff: z.string(),
+  /** Live only, when ESPN names who has the ball: true = this player's team, false = the opponent. */
   possession: z.boolean().optional(),
+  /** Live only: the team with the ball is in the red zone (same for both teams; show it with possession). */
   redZone: z.boolean().optional(),
 });
 export type Game = z.infer<typeof GameSchema>;
