@@ -18,7 +18,7 @@ function TeamLogo({ abbr }: { abbr: string }) {
   if (src === 'none') return <span className="team-dot" aria-hidden="true" />;
   return (
     <img
-      className="team-logo"
+      className={`team-logo${nflTeam(abbr)?.darkLogo ? ' team-logo-dark' : ''}`}
       src={src === 'local' ? localLogo(abbr) : espnLogo(abbr)}
       // ESPN sends Access-Control-Allow-Origin: *, so the fallback is a CORS
       // request: the service worker sees its real status and caches only 200s.

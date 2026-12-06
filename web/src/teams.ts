@@ -15,6 +15,13 @@ const COLORS: Record<string, [string, string]> = {
   SEA: ['#002a5c', '#69be28'], TB: ['#bd1c36', '#3e3a35'], TEN: ['#4495d2', '#001532'], WSH: ['#5a1414', '#ffb612'],
 };
 
+/**
+ * Logos that nearly vanish on the dark theme at 16px (navy, dark green or
+ * purple with no bright element), picked by eye from a contact sheet of all 32.
+ * They get a light backing in dark mode.
+ */
+const DARK_LOGOS = new Set(['BAL', 'DAL', 'HOU', 'IND', 'LAR', 'NE', 'NYG', 'NYJ', 'PHI', 'SEA']);
+
 const luminance = (hex: string) => {
   const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255);
   return 0.2126 * r + 0.7152 * g + 0.0722 * b;
@@ -26,13 +33,15 @@ export interface NflTeam {
   alternate: string;
   /** The colour to tint with: primary, unless it is near-black (then alternate). */
   accent: string;
+  /** Needs a light backing on the dark theme. */
+  darkLogo: boolean;
 }
 
 export function nflTeam(abbr: string | undefined): NflTeam | undefined {
   const key = abbr?.toUpperCase();
   const c = key ? COLORS[key] : undefined;
   if (!key || !c) return undefined;
-  return { abbr: key, primary: c[0], alternate: c[1], accent: luminance(c[0]) < 0.03 ? c[1] : c[0] };
+  return { abbr: key, primary: c[0], alternate: c[1], accent: luminance(c[0]) < 0.03 ? c[1] : c[0], darkLogo: DARK_LOGOS.has(key) };
 }
 
 /** The copy bundled with the app (downloaded at build time). */
