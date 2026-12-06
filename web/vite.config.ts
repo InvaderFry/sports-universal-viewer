@@ -29,7 +29,15 @@ export default defineConfig({
         globPatterns: ['**/*.{js,css,html,svg,png,webmanifest}'],
         navigateFallback: '/index.html',
         navigateFallbackDenylist: [/^\/api\//],
-        runtimeCaching: [{ urlPattern: ({ url }) => url.pathname.startsWith('/api/'), handler: 'NetworkOnly' }],
+        runtimeCaching: [
+          { urlPattern: ({ url }) => url.pathname.startsWith('/api/'), handler: 'NetworkOnly' },
+          // Fallback team logos from ESPN (when the bundled copy is missing).
+          {
+            urlPattern: ({ url }) => url.hostname === 'a.espncdn.com' && url.search.includes('teamlogos'),
+            handler: 'CacheFirst',
+            options: { cacheName: 'team-logos', expiration: { maxEntries: 40, maxAgeSeconds: 365 * 24 * 3600 }, cacheableResponse: { statuses: [0, 200] } },
+          },
+        ],
         cleanupOutdatedCaches: true,
       },
     }),

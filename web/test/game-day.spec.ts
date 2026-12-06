@@ -135,3 +135,35 @@ test('shows a completed playoff week while the matchup is still open', async ({ 
   await expect(page.getByText('Week complete · matchup continues')).toBeVisible();
   await expect(page.getByText('Up 13.80', { exact: true })).toBeVisible();
 });
+
+test('shows team logos from the bundled copy, then ESPN, then a colour dot', async ({ page }) => {
+  // 1×1 PNG stands in for a logo so the test never depends on ESPN.
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=', 'base64');
+  let local = true;
+  let espn = true;
+  await page.route('**/api/dashboard', (route) => route.fulfill({ json: dashboard(12, [card(live)]) }));
+  await page.route('**/logos/*.png', (route) => (local ? route.fulfill({ contentType: 'image/png', body: png }) : route.fulfill({ status: 404 })));
+  await page.route('https://a.espncdn.com/**', (route) => (espn ? route.fulfill({ contentType: 'image/png', body: png }) : route.abort()));
+  const open = async () => {
+    await page.goto('/');
+    await page.getByRole('button', { name: 'Home League matchup details' }).click();
+  };
+  const logos = page.locator('.team-logo');
+
+  await open();
+  await expect(logos.first()).toBeVisible();
+  expect(await logos.evaluateAll((els) => els.every((e) => (e as HTMLImageElement).src.includes('/logos/')))).toBe(true);
+  // The "vs" opponent gets a logo too.
+  await expect(page.locator('.pl-game .team-logo').first()).toBeVisible();
+
+  local = false;
+  await open();
+  // Logos load lazily, so check the visible starters (the bench is collapsed).
+  await expect(page.locator('.rows').first().locator('.team-logo').first()).toHaveAttribute('src', /a\.espncdn\.com/);
+
+  espn = false;
+  await open();
+  const starters = page.locator('.rows').first();
+  await expect(starters.locator('.team-dot').first()).toBeVisible();
+  await expect(starters.locator('.team-logo')).toHaveCount(0);
+});

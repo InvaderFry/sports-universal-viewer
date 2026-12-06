@@ -39,15 +39,12 @@ const ERR: Record<string, string> = {
 };
 export const errorText = (e: LeagueCard['error']) => (e ? ERR[e] ?? 'Error' : '');
 
-export function gameText(s: PlayerSlot): string {
-  const g = s.game;
-  if (!s.player) return '';
-  if (!g) return s.gameStatus === 'unknown' ? 'Game status unknown' : 'Bye';
-  const vs = `${g.homeAway === 'home' ? 'vs' : '@'} ${g.opponent}`;
-  if (g.state === 'post') return `${vs} · Final`;
-  if (g.state === 'in') return `${vs} · ${g.clock === 'Half' ? 'Half' : `Q${g.period ?? '?'} ${g.clock ?? ''}`}`;
+/** The time part of a game line: "Final", "Q3 4:12", "Half" or "Sun 1:00 PM". */
+export function gameWhen(g: NonNullable<PlayerSlot['game']>): string {
+  if (g.state === 'post') return 'Final';
+  if (g.state === 'in') return g.clock === 'Half' ? 'Half' : `Q${g.period ?? '?'} ${g.clock ?? ''}`;
   const d = new Date(g.kickoff);
-  return `${vs} · ${d.toLocaleDateString([], { weekday: 'short' })} ${d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`;
+  return `${d.toLocaleDateString([], { weekday: 'short' })} ${d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`;
 }
 
 export function statusLabel(m: Matchup): string {

@@ -1,6 +1,7 @@
 import { useMemo } from 'react';
 import { BIG_PLAY_PTS, groupFeed, type FeedEvent, type FeedPlay } from '../../../worker/src/feed';
 import { ago, one } from '../format';
+import { TeamTag } from '../components/Team';
 import { useStoredState } from '../hooks';
 
 type PlayFilter = 'big' | 'all' | 'mine' | 'against';
@@ -27,7 +28,7 @@ function PlayRow({ p, now, showWeek }: { p: FeedPlay; now: number; showWeek: boo
             )}
           </div>
           <div className="pl-sub">
-            <span>{p.position} {p.nflTeam}</span>
+            <span>{p.position} <TeamTag abbr={p.nflTeam} /></span>
             <span>{ago(p.at, now)}</span>
           </div>
         </div>

@@ -3,18 +3,9 @@ import type { LeagueCard } from '../types';
 import { buildRooting, filterRooting, sortRooting, type RootingFilter, type RootingPlayer, type RootingSort } from '../../../worker/src/rooting';
 import { injuryTag, one } from '../format';
 import { useStoredState } from '../hooks';
+import { GameLine, TeamTag } from '../components/Team';
 
 const signed = (n: number) => (Math.abs(n) < 0.005 ? '0.0' : `${n > 0 ? '+' : '−'}${one(n)}`);
-
-function gameLine(p: RootingPlayer): string {
-  const g = p.game;
-  if (!g) return p.state === 'unknown' ? 'Game status unknown' : 'Bye';
-  const vs = `${g.homeAway === 'home' ? 'vs' : '@'} ${g.opponent}`;
-  if (g.state === 'post') return `${vs} · Final`;
-  if (g.state === 'in') return `${vs} · ${g.clock === 'Half' ? 'Half' : `Q${g.period ?? '?'} ${g.clock ?? ''}`}`;
-  const d = new Date(g.kickoff);
-  return `${vs} · ${d.toLocaleDateString([], { weekday: 'short' })} ${d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`;
-}
 
 function Row({ p, showWeek }: { p: RootingPlayer; showWeek: boolean }) {
   const live = p.state === 'in';
@@ -29,9 +20,9 @@ function Row({ p, showWeek }: { p: RootingPlayer; showWeek: boolean }) {
             {p.conflicted && <span className="chip chip-warn" title="Helps you in one league, hurts you in another">both sides</span>}
           </div>
           <div className="pl-sub">
-            <span>{p.position} {p.nflTeam}</span>
+            <span>{p.position} <TeamTag abbr={p.nflTeam} /></span>
             <span className="pl-game">
-              {gameLine(p)}
+              <GameLine game={p.game} unknown={p.state === 'unknown'} />
               {live && p.game?.possession && <span className="dot" aria-label="has the ball" />}
               {live && p.game?.redZone && <span className="rz">RZ</span>}
             </span>
