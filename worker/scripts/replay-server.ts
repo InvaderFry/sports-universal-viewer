@@ -98,6 +98,11 @@ export function timeline(rec: Recording, week: number): number[] {
   return [...new Set(rec.leagues.flatMap((l) => l.weeks.get(week)?.frames.map((f) => f.at) ?? []))].sort((a, b) => a - b);
 }
 
+/** Every league's snapshots for a week, oldest first: any of them carries the NFL scoreboard. */
+export function scoreboardFrames(rec: Recording, week: number): Frame[] {
+  return rec.leagues.flatMap((l) => l.weeks.get(week)?.frames ?? []).sort((a, b) => a.at - b.at);
+}
+
 /** Newest frame at or before t (the first frame before the recording starts). */
 export function pickFrame(frames: Frame[], t: number): Frame {
   let lo = 0;
@@ -247,6 +252,20 @@ export function parseSeek(input: string, ctx: { start: number; end: number; curr
   throw new Error(`can't read time "${input}" (try 13:00, 4:25pm, +30m, start, or an ISO time)`);
 }
 
+/** Polls a URL until it answers with any HTTP status (true) or the time runs out (false). */
+export async function waitUntilReady(url: string, opts: { timeoutMs?: number; intervalMs?: number } = {}): Promise<boolean> {
+  const deadline = Date.now() + (opts.timeoutMs ?? 120_000);
+  while (Date.now() < deadline) {
+    try {
+      await fetch(url, { signal: AbortSignal.timeout(2000) });
+      return true;
+    } catch {
+      await new Promise((r) => setTimeout(r, opts.intervalMs ?? 500));
+    }
+  }
+  return false;
+}
+
 // ---------- response shaping ----------
 
 /** Re-time kickoffs (the fields parseScoreboard reads) onto the replay's real-time axis. */
@@ -368,9 +387,9 @@ export function handle(state: ReplayState, method: string, url: URL, headers: Re
 
   if (path === '/nfl/scoreboard') {
     const week = Number(url.searchParams.get('week') ?? state.week);
-    const withWeek = rec.leagues.find((l) => l.weeks.has(week));
-    if (!withWeek) return { status: 404, body: { error: `week ${week} is not in the recording` } };
-    const frames = withWeek.weeks.get(week)!.frames;
+    // Across leagues: one league may have been recorded longer (e.g. into Monday night).
+    const frames = scoreboardFrames(rec, week);
+    if (!frames.length) return { status: 404, body: { error: `week ${week} is not in the recording` } };
     if (week !== state.week) return { status: 200, body: readJson(frames[frames.length - 1].nfl) };
     const realNow = clock.realNow();
     const v = clock.virtual();

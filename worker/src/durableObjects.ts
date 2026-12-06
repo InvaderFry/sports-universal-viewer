@@ -8,7 +8,7 @@ import { EspnClient, makeEspnAdapter, type EspnCreds, type EspnFetchTimings } fr
 import type { LeagueConfig, NflState } from './adapters/types';
 import type { Env } from './env';
 import { fetchNflState } from './nflState';
-import { upstreamFor } from './replay';
+import { settingsKey, upstreamFor } from './replay';
 import { NflCache, SnapshotService, type CardRequest, type CardResult, type KvStore } from './snapshot';
 
 function kv(storage: DurableObjectStorage): KvStore {
@@ -48,8 +48,9 @@ export class LeagueDO extends DurableObject<Env> {
           swid: r.creds.swid,
           timings,
           settingsStore: {
-            get: async () => (await store.get(`settings:${league.season}`)) ?? (await store.get('settings')),
-            put: (v) => store.put(`settings:${league.season}`, v),
+            get: async () => (await store.get(settingsKey(league.season, upstream)))
+              ?? (upstream.replayUrl ? undefined : await store.get('settings')),
+            put: (v) => store.put(settingsKey(league.season, upstream), v),
           },
           nflForWeek: (w, season) => nfl().state(w, season) as Promise<NflState>,
         });

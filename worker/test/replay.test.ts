@@ -1,15 +1,19 @@
 // Replay mode (`pnpm dev:replay`): the fake ESPN server and the Worker's switch to it.
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { AddressInfo } from 'node:net';
+import { createServer } from 'node:http';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { EspnClient, makeEspnAdapter } from '../src/adapters/espn';
 import { MatchupSchema } from '../src/adapters/types';
 import { fetchNflState } from '../src/nflState';
-import { replayStatus, upstreamFor } from '../src/replay';
+import { replayStatus, settingsKey, upstreamFor } from '../src/replay';
 import { computeNextPollAt } from '../src/snapshot';
 import { SANITIZED_DIR } from '../scripts/lib';
 import {
   applyFantasyFilter, createReplayServer, handle, loadRecording, parseSeek, pickFrame, ReplayClock,
-  replayState, retimeScoreboard, settingsForWeek, stampToMs, timeline, type Frame,
+  replayState, retimeScoreboard, settingsForWeek, stampToMs, timeline, waitUntilReady, type Frame,
 } from '../scripts/replay-server';
 
 const rec = loadRecording(SANITIZED_DIR);
@@ -132,6 +136,15 @@ describe('Worker switch', () => {
     });
   });
 
+  it('keeps cached settings apart per replayed week (they decide the current week)', () => {
+    expect(settingsKey(2026, upstreamFor({ ENV: 'prod', REPLAY_URL: 'http://127.0.0.1:8790', REPLAY_WEEK: '14' }))).toBe('settings:2026');
+    const w14 = settingsKey(2026, upstreamFor({ ENV: 'dev', REPLAY_URL: 'http://127.0.0.1:8790', REPLAY_WEEK: '14' }));
+    const w13 = settingsKey(2026, upstreamFor({ ENV: 'dev', REPLAY_URL: 'http://127.0.0.1:8790', REPLAY_WEEK: '13' }));
+    expect(w14).toBe('settings:2026:replay-w14');
+    expect(w13).not.toBe(w14);
+    expect(w14).not.toBe('settings:2026');
+  });
+
   it('polls faster in replay mode only', () => {
     const now = 1_000_000;
     const r = [{ freshUntil: now + 3000, nextRetryAt: null, nfl: null }];
@@ -166,5 +179,44 @@ describe('end to end: the real ESPN client and parser against the replay server'
       expect(m.me.teamId).toBe(myTeamId);
     }
     expect(await replayStatus(up)).toMatchObject({ week: 12, playing: false, speed: 1 });
+  });
+});
+
+describe('a recording where leagues stop at different times', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'replay-'));
+  const sun = Date.parse('2026-11-29T21:00:00Z');
+  const mon = Date.parse('2026-12-01T01:00:00Z');
+  const stamp = (ms: number) => new Date(ms).toISOString().replace(/[:.]/g, '-');
+  const league = (id: string, times: number[]) => {
+    const w = join(dir, id, 'w12');
+    mkdirSync(w, { recursive: true });
+    writeFileSync(join(w, 'settings.json'), JSON.stringify({ id: Number(id), seasonId: 2026, scoringPeriodId: 12, settings: {} }));
+    for (const t of times) {
+      writeFileSync(join(w, `${stamp(t)}.live.json`), JSON.stringify({ schedule: [] }));
+      writeFileSync(join(w, `${stamp(t)}.nfl.json`), JSON.stringify({ week: { number: 12 }, events: [], takenAt: t }));
+    }
+  };
+  league('111', [sun - 3_600_000, sun]); // recorded Sunday only
+  league('222', [sun - 3_600_000, mon]); // kept going into Monday night
+  afterAll(() => rmSync(dir, { recursive: true, force: true }));
+
+  it('serves the newest NFL scoreboard from any league', () => {
+    const state = replayState({ recording: loadRecording(dir), week: 12, playing: false, from: mon });
+    const nfl = (u: string) => handle(state, 'GET', new URL(u), {}).body as { takenAt: number };
+    expect(nfl('http://x/nfl/scoreboard').takenAt).toBe(mon);
+    expect(nfl('http://x/nfl/scoreboard?week=12').takenAt).toBe(mon);
+    state.clock.seek(sun + 60_000);
+    expect(nfl('http://x/nfl/scoreboard').takenAt).toBe(sun);
+  });
+});
+
+describe('startup', () => {
+  it('waits for the Worker to answer before the clock runs', async () => {
+    const server = createServer((_req, res) => res.end('ok'));
+    await new Promise<void>((r) => server.listen(0, '127.0.0.1', () => r()));
+    const port = (server.address() as AddressInfo).port;
+    expect(await waitUntilReady(`http://127.0.0.1:${port}/api/health`, { timeoutMs: 2000 })).toBe(true);
+    await new Promise<void>((r) => server.close(() => r()));
+    expect(await waitUntilReady(`http://127.0.0.1:${port}/api/health`, { timeoutMs: 300, intervalMs: 50 })).toBe(false);
   });
 });

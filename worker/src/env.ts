@@ -23,4 +23,6 @@ export interface Env {
   REPLAY_URL?: string;
   /** Replay mode: cap on cache freshness (s), so fast-forwarded recordings refresh often. Default 3. */
   REPLAY_TTL_S?: string;
+  /** Replay mode: the replayed week (set by `pnpm dev:replay`). */
+  REPLAY_WEEK?: string;
 }

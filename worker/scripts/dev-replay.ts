@@ -20,7 +20,7 @@
 import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { createReplayServer, loadRecording, parseSeek, recordedWeeks, replayState, statusOf, timeline } from './replay-server';
+import { createReplayServer, loadRecording, waitUntilReady, parseSeek, recordedWeeks, replayState, statusOf, timeline } from './replay-server';
 import { RAW_DIR, SANITIZED_DIR, WORKER_DIR, readDevVars } from './lib';
 
 const args = process.argv.slice(2);
@@ -71,7 +71,8 @@ if (!frames.length) {
 const start = frames[0];
 const end = frames[frames.length - 1];
 const fromMs = from ? parseSeek(from, { start, end, current: start }) : undefined;
-const state = replayState({ recording, week, speed, ...(fromMs !== undefined ? { from: fromMs } : {}), playing: !paused });
+// Held until the Worker answers (below): at 60×, a few seconds of startup would skip minutes.
+const state = replayState({ recording, week, speed, ...(fromMs !== undefined ? { from: fromMs } : {}), playing: false });
 
 // ---- the Worker's settings for this run ----
 const replayUrl = `http://127.0.0.1:${port}`;
@@ -104,6 +105,7 @@ vars.ESPN_SWID ??= '{00000000-0000-4000-8000-000000000000}';
 vars.ENV = 'dev';
 vars.REPLAY_URL = replayUrl;
 vars.REPLAY_TTL_S = '3';
+vars.REPLAY_WEEK = String(week);
 
 const runDir = join(WORKER_DIR, '.wrangler', 'replay'); // .wrangler/ is git-ignored
 const stateDir = join(runDir, 'state');
@@ -118,7 +120,7 @@ const server = createReplayServer(state);
 server.listen(port, '127.0.0.1', () => {
   const s = statusOf(state);
   console.log(`\nReplaying week ${week} from ${fixtures === 'raw' ? 'fixtures-raw (your real leagues)' : 'sanitized fixtures'}: ${frames.length} snapshots, ${s.leagues.length} league(s)`);
-  console.log(`  ${new Date(start).toISOString()} → ${new Date(end).toISOString()}, starting at ${s.virtualTimeEt}, ${speed}×${paused ? ', paused' : ''}`);
+  console.log(`  ${new Date(start).toISOString()} → ${new Date(end).toISOString()}, starting at ${s.virtualTimeEt}, ${speed}×${paused ? ', paused' : ' once the Worker is ready'}`);
   console.log(`  Controls: http://localhost:${port}`);
   console.log(`  App:      http://localhost:${appPort}  (after wrangler says Ready)\n`);
 });
@@ -133,6 +135,13 @@ const wrangler = spawn('pnpm', ['exec', 'wrangler', 'dev', '--port', String(appP
   cwd: WORKER_DIR,
   stdio: 'inherit',
 });
+if (!paused) {
+  waitUntilReady(`http://127.0.0.1:${appPort}/api/health`).then((ready) => {
+    if (!ready) console.warn('⚠ The Worker didn\'t answer within 2 minutes; starting the replay clock anyway.');
+    state.clock.play();
+    console.log(`\n▶ Replay clock running from ${statusOf(state).virtualTimeEt} at ${speed}×\n`);
+  });
+}
 const stop = () => {
   wrangler.kill('SIGINT');
   server.close();
