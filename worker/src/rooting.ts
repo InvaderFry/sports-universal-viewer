@@ -9,6 +9,7 @@
 // provider IDs arrive with Sleeper/Yahoo in Phase 4).
 import type { Game, LeagueCard, PlayerSlot } from './adapters/types';
 import { remainingProjection } from './gameClock';
+import { FREE_AGENTS, nflTeamName } from './nflTeams';
 
 export type PlayerState = 'pre' | 'in' | 'post' | 'bye' | 'unknown';
 
@@ -155,7 +156,7 @@ export function buildRooting(cards: LeagueCard[], week?: number): Rooting {
   };
 }
 
-export type RootingSort = 'swing' | 'net' | 'kickoff';
+export type RootingSort = 'swing' | 'net' | 'kickoff' | 'team' | 'name';
 
 const STATE_ORDER: Record<PlayerState, number> = { in: 0, pre: 1, unknown: 2, post: 3, bye: 4 };
 
@@ -164,7 +165,16 @@ const STATE_ORDER: Record<PlayerState, number> = { in: 0, pre: 1, unknown: 2, po
  *           each by how much they can still move my matchups; finished last.
  * net     — biggest net effect so far (|net|).
  * kickoff — by game time, live first.
+ * team    — by NFL team full name A–Z (free agents last), most swing first within a team.
+ * name    — by player name A–Z (so by first name).
  */
+const byName = (a: string, b: string) => a.localeCompare(b, undefined, { sensitivity: 'base', numeric: true });
+/** Team order: A–Z by full name ("Las Vegas Raiders" before "Los Angeles Chargers"), free agents last. */
+const byTeam = (a: RootingPlayer, b: RootingPlayer) => {
+  const [ta, tb] = [nflTeamName(a.nflTeam), nflTeamName(b.nflTeam)];
+  return Number(ta === FREE_AGENTS) - Number(tb === FREE_AGENTS) || byName(ta, tb);
+};
+
 export function sortRooting(players: RootingPlayer[], by: RootingSort): RootingPlayer[] {
   const cmp: Record<RootingSort, (a: RootingPlayer, b: RootingPlayer) => number> = {
     swing: (a, b) => STATE_ORDER[a.state] - STATE_ORDER[b.state] || b.swing - a.swing || Math.abs(b.net) - Math.abs(a.net) || a.name.localeCompare(b.name),
@@ -174,6 +184,8 @@ export function sortRooting(players: RootingPlayer[], by: RootingSort): RootingP
       (a.game?.kickoff ?? '9').localeCompare(b.game?.kickoff ?? '9') ||
       b.swing - a.swing ||
       a.name.localeCompare(b.name),
+    team: (a, b) => byTeam(a, b) || b.swing - a.swing || byName(a.name, b.name),
+    name: (a, b) => byName(a.name, b.name) || b.swing - a.swing,
   };
   return [...players].sort(cmp[by]);
 }

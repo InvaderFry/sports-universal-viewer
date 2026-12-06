@@ -30,6 +30,8 @@
     --accent: #6d9bff;
     --flash-up: rgba(60, 207, 127, 0.2);
     --flash-down: rgba(255, 107, 95, 0.18);
+    --logo-backing: #e8ebf0;
+    --logo-backing-pad: 1px;
     color-scheme: dark;
   }
 }
@@ -48,6 +50,8 @@
   --accent: #6d9bff;
   --flash-up: rgba(60, 207, 127, 0.2);
   --flash-down: rgba(255, 107, 95, 0.18);
+  --logo-backing: #e8ebf0;
+  --logo-backing-pad: 1px;
   color-scheme: dark;
 }
 
@@ -253,6 +257,17 @@ select, .btn {
 .game-day-list li + li { margin-top: 7px; }
 .game-day-columns p { margin: 0; font-size: 13px; }
 
+/* NFL team tag: 16px logo + abbreviation on a faint team-colour tint. */
+.team { display: inline-flex; align-items: center; gap: 3px; padding: 0 5px 0 3px; border-radius: 4px; line-height: 18px; background: color-mix(in srgb, var(--team) 14%, transparent); box-shadow: inset 2px 0 0 var(--team); color: var(--text); font-weight: 600; vertical-align: middle; }
+.team-logo { width: 16px; height: 16px; object-fit: contain; flex: none; box-sizing: border-box; }
+/* Dark-mode only: a light backing behind logos that are too dark to see on a dark background. */
+.team-logo-dark { background: var(--logo-backing, transparent); padding: var(--logo-backing-pad, 0); border-radius: 4px; }
+.team-header { grid-column: 1 / -1; display: flex; align-items: center; gap: 7px; margin: 10px 0 -2px; padding-bottom: 5px; font-size: 14px; border-bottom: 2px solid var(--team, var(--line)); }
+.rt-list > .team-header:first-child { margin-top: 0; }
+.team-header .muted { font-size: 12px; font-weight: 500; margin-left: auto; }
+.team-header .team-logo { width: 20px; height: 20px; }
+.team-dot { width: 10px; height: 10px; margin: 3px; border-radius: 50%; background: var(--team); box-shadow: 0 0 0 2px var(--team-alt); flex: none; }
+
 @media (max-width: 560px) {
   .hide-sm { display: none !important; }
   .show-sm { display: flex; }
@@ -271,6 +286,10 @@ select, .btn {
   .row { grid-template-columns: 1fr 34px 1fr; }
   .pl { padding: 7px 6px; gap: 4px; }
   .pl-name { font-size: 13px; }
-  .pl .pl-sub span:first-child { display: none; }
+  .pl .pl-sub > span:first-child { display: none; }
+  .pl .team { background: none; box-shadow: none; padding: 0; gap: 2px; }
+  /* Matchup rows are ~130px wide on phones: the logo alone names the team. */
+  .pl .team:has(.team-logo) .team-abbr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .pl-sub { gap: 4px; }
   .pl-pts { min-width: 40px; }
 }

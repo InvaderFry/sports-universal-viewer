@@ -4,7 +4,8 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc --noEmit && vite build",
+    "build": "node scripts/fetch-logos.mjs && tsc --noEmit && vite build",
+    "logos": "LOGOS_FORCE=1 node scripts/fetch-logos.mjs",
     "preview": "vite preview",
     "test:e2e": "playwright test"
   },

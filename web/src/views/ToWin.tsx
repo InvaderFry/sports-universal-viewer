@@ -1,6 +1,7 @@
 import { useMemo } from 'react';
 import type { LeagueCard, PlayerSlot } from '../types';
-import { gameText, marginText, one, pts } from '../format';
+import { marginText, one, pts } from '../format';
+import { GameLine } from '../components/Team';
 import { winScenarios } from '../win';
 
 function Starters({ heading, slots }: { heading: string; slots: PlayerSlot[] }) {
@@ -11,7 +12,7 @@ function Starters({ heading, slots }: { heading: string; slots: PlayerSlot[] }) 
         <ul className="game-day-list">
           {slots.map((slot) => (
             <li key={slot.player?.providerPlayerId}>
-              <b>{slot.player?.name}</b> <span className="muted">{gameText(slot)}</span>
+              <b>{slot.player?.name}</b> <span className="muted">{slot.player && <GameLine game={slot.game} unknown={slot.gameStatus === 'unknown'} />}</span>
             </li>
           ))}
         </ul>

@@ -1,7 +1,8 @@
 import { useEffect, useRef } from 'react';
 import type { LeagueCard, PlayerSlot } from '../types';
-import { ago, errorText, gameText, injuryTag, marginText, projText, pts } from '../format';
+import { ago, errorText, injuryTag, marginText, projText, pts } from '../format';
 import { Delta } from '../components/Delta';
+import { GameLine, TeamTag } from '../components/Team';
 
 function Player({ s, align, mine }: { s: PlayerSlot | undefined; align: 'left' | 'right'; mine: boolean }) {
   if (!s) return <div className={`pl pl-${align}`} />;
@@ -15,9 +16,9 @@ function Player({ s, align, mine }: { s: PlayerSlot | undefined; align: 'left' |
           {s.player?.injuryStatus && <span className="inj" title={s.player.injuryStatus}>{injuryTag(s.player.injuryStatus)}</span>}
         </div>
         <div className="pl-sub">
-          {s.player && <span>{s.player.position} {s.player.nflTeam}</span>}
+          {s.player && <span>{s.player.position} <TeamTag abbr={s.player.nflTeam} /></span>}
           <span className="pl-game">
-            {gameText(s)}
+            {s.player && <GameLine game={g} unknown={s.gameStatus === 'unknown'} />}
             {live && g?.possession && <span className="dot" title="Has the ball" aria-label="has the ball" />}
             {live && g?.redZone && <span className="rz" title="Red zone">RZ</span>}
           </span>

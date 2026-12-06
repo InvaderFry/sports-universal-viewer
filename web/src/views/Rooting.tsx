@@ -3,18 +3,9 @@ import type { LeagueCard } from '../types';
 import { buildRooting, filterRooting, sortRooting, type RootingFilter, type RootingPlayer, type RootingSort } from '../../../worker/src/rooting';
 import { injuryTag, one } from '../format';
 import { useStoredState } from '../hooks';
+import { GameLine, TeamHeader, TeamTag } from '../components/Team';
 
 const signed = (n: number) => (Math.abs(n) < 0.005 ? '0.0' : `${n > 0 ? '+' : '−'}${one(n)}`);
-
-function gameLine(p: RootingPlayer): string {
-  const g = p.game;
-  if (!g) return p.state === 'unknown' ? 'Game status unknown' : 'Bye';
-  const vs = `${g.homeAway === 'home' ? 'vs' : '@'} ${g.opponent}`;
-  if (g.state === 'post') return `${vs} · Final`;
-  if (g.state === 'in') return `${vs} · ${g.clock === 'Half' ? 'Half' : `Q${g.period ?? '?'} ${g.clock ?? ''}`}`;
-  const d = new Date(g.kickoff);
-  return `${vs} · ${d.toLocaleDateString([], { weekday: 'short' })} ${d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`;
-}
 
 function Row({ p, showWeek }: { p: RootingPlayer; showWeek: boolean }) {
   const live = p.state === 'in';
@@ -29,9 +20,9 @@ function Row({ p, showWeek }: { p: RootingPlayer; showWeek: boolean }) {
             {p.conflicted && <span className="chip chip-warn" title="Helps you in one league, hurts you in another">both sides</span>}
           </div>
           <div className="pl-sub">
-            <span>{p.position} {p.nflTeam}</span>
+            <span>{p.position} <TeamTag abbr={p.nflTeam} /></span>
             <span className="pl-game">
-              {gameLine(p)}
+              <GameLine game={p.game} unknown={p.state === 'unknown'} />
               {live && p.game?.possession && <span className="dot" aria-label="has the ball" />}
               {live && p.game?.redZone && <span className="rz">RZ</span>}
             </span>
@@ -89,15 +80,22 @@ export function RootingView({ cards, week, currentWeek }: { cards: LeagueCard[];
           <option value="swing">Most swing left</option>
           <option value="net">Biggest net so far</option>
           <option value="kickoff">Kickoff time</option>
+          <option value="team">NFL team (A–Z)</option>
+          <option value="name">Player name (A–Z)</option>
         </select>
       </div>
       {shown.length === 0 ? (
         <p className="muted">{filter === 'live' ? 'No one you care about is playing right now.' : filter === 'conflicts' ? 'No player is on both sides this week.' : 'Nothing to show.'}</p>
       ) : (
         <div className="rt-list">
-          {shown.map((p) => (
-            <Row key={`${p.scoringPeriodId}:${p.key}`} p={p} showWeek={Boolean(currentWeek && p.scoringPeriodId !== currentWeek)} />
-          ))}
+          {shown.map((p, i) => {
+            const row = <Row key={`${p.scoringPeriodId}:${p.key}`} p={p} showWeek={Boolean(currentWeek && p.scoringPeriodId !== currentWeek)} />;
+            // Sorted by team, the list is already grouped: head each group.
+            if (sort !== 'team' || (i > 0 && shown[i - 1].nflTeam === p.nflTeam)) return row;
+            let count = 1;
+            while (shown[i + count]?.nflTeam === p.nflTeam) count++;
+            return [<TeamHeader key={`team:${p.nflTeam}`} abbr={p.nflTeam} count={count} />, row];
+          })}
         </div>
       )}
     </div>
