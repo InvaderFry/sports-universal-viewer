@@ -319,6 +319,7 @@ export interface ReplayOptions {
 }
 
 export interface ReplayState {
+  history?: import('./replay-history').ReplayHistory;
   clock: ReplayClock;
   week: number;
   frames: number[];
@@ -398,6 +399,10 @@ export function handle(state: ReplayState, method: string, url: URL, headers: Re
     return { status: 200, body: retimeScoreboard(raw, (t) => clock.realTimeOf(t, realNow, v)) };
   }
 
+  if (path === '/control/dashboard') {
+    const status = statusOf(state);
+    return { status: 200, body: { ...status, history: state.history?.at(Date.parse(status.virtualTime)) } };
+  }
   if (path === '/control/status') return { status: 200, body: statusOf(state) };
   const control = path.match(/^\/control\/(play|pause|seek|speed)$/);
   if (control) {
@@ -405,7 +410,17 @@ export function handle(state: ReplayState, method: string, url: URL, headers: Re
     try {
       if (control[1] === 'play') clock.play();
       if (control[1] === 'pause') clock.pause();
-      if (control[1] === 'seek') clock.seek(parseSeek(url.searchParams.get('t') ?? '', { start: clock.start, end: clock.end, current: clock.virtual() }));
+      if (control[1] === 'seek') {
+        const t = url.searchParams.get('t') ?? '';
+        const current = clock.virtual();
+        if (t === 'next' || t === 'previous') {
+          const jumps = [...(state.history?.jumps ?? [])].sort((a, b) => a - b);
+          const at = t === 'next' ? jumps.find(v => v > current) : jumps.findLast(v => v < current);
+          if (at === undefined) throw new Error('No more recorded big plays in that direction');
+          clock.pause();
+          clock.seek(at);
+        } else clock.seek(parseSeek(t, { start: clock.start, end: clock.end, current }));
+      }
       if (control[1] === 'speed') {
         const x = Number(url.searchParams.get('x'));
         if (!(x > 0 && x <= 600)) throw new Error('speed must be between 0 and 600');
@@ -458,8 +473,9 @@ const CONTROL_PAGE = `<!doctype html>
   <button data-seek="-10m">−10m</button><button data-seek="-1m">−1m</button><button data-seek="+1m">+1m</button><button data-seek="+10m">+10m</button></div>
 <div class="row"><span class="muted">Speed</span>${[1, 2, 5, 10, 30, 60].map((x) => `<button data-speed="${x}">${x}×</button>`).join('')}</div>
 <div class="row"><span class="muted">Jump to</span><button data-seek="start">Start</button><button data-seek="13:00">1:00 pm</button><button data-seek="16:05">4:05 pm</button><button data-seek="16:25">4:25 pm</button><button data-seek="20:20">8:20 pm</button><button data-seek="end">End</button>
+  <button data-seek="previous">Previous big play</button><button data-seek="next">Next big play</button>
   <form id="f"><input id="t" placeholder="e.g. 2:30pm, +45m" size="14"> <button>Go</button></form></div>
-<p class="muted">The app (<a href="http://localhost:8787" target="_blank">localhost:8787</a>) picks up a change within a few seconds. Jumping backwards replays the scores, but the Plays feed keeps what it already showed: restart <code>pnpm dev:replay</code> for a clean feed.</p>
+<p class="muted">The app (<a href="http://localhost:8787" target="_blank">localhost:8787</a>) picks up a change within a few seconds. Seeking rebuilds Plays and Recap. Big play jumps pause at a recorded starter change of at least 3 points.</p>
 <script>
 let s, dragging = false;
 const $ = (id) => document.getElementById(id);

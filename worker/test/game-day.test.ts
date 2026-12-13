@@ -244,3 +244,28 @@ it('uses the same live defense adjustment for lead targets, rooting and forecast
   expect(buildRooting([c]).players[0].netRemaining).toBe(2);
   expect(forecast(c)!.win).toBeGreaterThan(0);
 });
+
+it('reconstructs bounded replay feeds and recaps identically on rewind and big-play seek', async () => {
+  const { ReplayHistory } = await import('../scripts/replay-history');
+  const { handle, ReplayClock } = await import('../scripts/replay-server');
+  const history = new ReplayHistory();
+  const a = matchup(-2);
+  const b = structuredClone(matchup(4));
+  b.me.starters[0].points += 6;
+  history.record(league, AT, a);
+  history.record(league, AT + 1000, b, a);
+  const state = { history, week: 12, clock: new ReplayClock(AT, AT + 2000, { playing: false }),
+    frames: [AT, AT + 1000, AT + 2000], rec: { dir: '', leagues: [] } };
+  const seek = (t: string) => handle(state, 'POST', new URL('http://localhost/control/seek?t=' + t), {});
+  const view = () => history.at(state.clock.virtual());
+  const before = view();
+  expect(seek('next').status).toBe(200);
+  const after = view();
+  expect(after.feed[0].delta).toBe(6);
+  expect(after.recaps['1'].leadChangeCount).toBe(1);
+  seek('start');
+  expect(view()).toEqual(before);
+  seek('end');
+  expect(seek('previous').status).toBe(200);
+  expect(view()).toEqual(after);
+});

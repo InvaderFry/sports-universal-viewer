@@ -212,7 +212,7 @@ export function App() {
         ) : view === 'rooting' ? (
           <RootingView cards={cards} week={week} currentWeek={shownWeek ?? undefined} />
         ) : view === 'plays' ? (
-          <PlaysView feed={feed} now={now} pastWeek={pastWeek} currentWeek={shownWeek ?? undefined} />
+          <PlaysView feed={feed} now={q.data?.replay ? Date.parse(q.data.replay.virtualTime) : now} pastWeek={pastWeek} currentWeek={shownWeek ?? undefined} />
         ) : view === 'to-win' ? (
           <ToWin cards={cards} week={week} currentWeek={shownWeek ?? undefined} />
         ) : view === 'recap' ? (

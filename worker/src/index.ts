@@ -121,11 +121,13 @@ app.get('/api/dashboard', async (c) => {
   const ctx = c.get('ctx');
   const week = weekParam(c.req.query('week'));
   const sim = parseSimulate(c.req.query('simulate'));
-  const [results, replay] = await Promise.all([
+  const [results, playback] = await Promise.all([
     Promise.all(ctx.leagues.map((l) => leagueCard(c.env, ctx, l, week, sim.get(l.leagueId)))),
     replayStatus(upstreamFor(c.env)),
   ]);
   const now = Date.now();
+  const history = playback?.history;
+  if (playback) delete playback.history;
   const nflWeek = dashboardWeek(results, week);
   const body: Dashboard & { feed: FeedEvent[]; recaps: Record<string, MatchupRecap>; timings: Record<string, unknown> } = {
     nflWeek,
@@ -138,7 +140,8 @@ app.get('/api/dashboard', async (c) => {
       .sort((a, b) => b.at.localeCompare(a.at)),
     recaps: Object.fromEntries(results.flatMap((r) => r.recap && (!week || r.recap.week === week) ? [[r.card.leagueId, r.recap]] : [])),
     timings: Object.fromEntries(results.map((r) => [r.card.leagueId, { refreshed: r.refreshed, ...((r as any).timings ?? {}) }])),
-    ...(replay ? { replay } : {}),
+    ...(!week && history ? history : {}),
+    ...(playback ? { replay: playback } : {}),
   };
   return c.json(body);
 });

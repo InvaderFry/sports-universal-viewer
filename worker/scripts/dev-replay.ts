@@ -20,6 +20,8 @@
 import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { parseLeagues, parseLeagueIds } from '../src/config';
+import { indexRecording } from './replay-history';
 import { createReplayServer, loadRecording, waitUntilReady, parseSeek, recordedWeeks, replayState, statusOf, timeline } from './replay-server';
 import { RAW_DIR, SANITIZED_DIR, WORKER_DIR, readDevVars } from './lib';
 
@@ -116,6 +118,8 @@ const quote = (v: string) => (v.includes("'") ? JSON.stringify(v) : `'${v}'`);
 writeFileSync(envFile, Object.entries(vars).map(([k, v]) => `${k}=${quote(v)}`).join('\n') + '\n', { mode: 0o600 });
 
 // ---- go ----
+state.history = indexRecording(state, vars.LEAGUES_JSON ? parseLeagues(vars.LEAGUES_JSON)
+  : parseLeagueIds(vars.LEAGUE_IDS, Number(vars.SEASON)), vars.ESPN_SWID);
 const server = createReplayServer(state);
 server.listen(port, '127.0.0.1', () => {
   const s = statusOf(state);
