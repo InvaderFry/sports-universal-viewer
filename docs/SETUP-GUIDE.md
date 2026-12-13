@@ -187,6 +187,12 @@ You don't need to say which team is yours, what the leagues are called, or how t
 - **☕ button:** keeps the screen on during games.
 - **◐ button:** switches Auto / Light / Dark appearance.
 
+### Understanding score warnings
+
+- Tap **Check scores** on a matchup, then expand **ESPN totals differ** to see which figures disagree. Give ESPN a refresh to catch up. If they still differ, compare the same week in ESPN FantasyCast.
+- In **Recap**, tap the observation count for refresh times and gaps during games. A gap means plays could be missing. A blank scheduled fetch time can also mean the app already had fresh scores.
+- **Final score changed** shows the first and latest final scores. ESPN may update a result after a game. The app cannot tell why a result changed.
+
 ### Game-day checks
 
 - Open Fantasy Hub and ESPN before kickoff. Leave Fantasy Hub open and check that scheduled starters move to playing and that the next score change appears.

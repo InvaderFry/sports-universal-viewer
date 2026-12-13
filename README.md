@@ -37,6 +37,12 @@ web/
 
 Season history requests one week at a time on demand. Summary data stays in browser memory. Stale results, byes and unfinished scoring periods are omitted. A two-week playoff contributes two weekly scores and one result. The record uses the sign of the final margin, including ties at zero, without league-specific tiebreakers. Streaks break at missing weeks. Standard deviation uses the population of included league-week scores.
 
+## Score checks and history coverage
+
+- **Check scores** appears when comparable ESPN values differ after rounding to cents. Open a matchup or Recap to compare the starter sum, roster total, weekly scoring period and single-week live total when available. A difference can reflect timing, rounding or a league adjustment. The scoreboard keeps the ESPN matchup score.
+- **Recap** shows the number of successful current-week matchup observations, first and latest times, and the last successful fetch initiated by the schedule. Cache hits and failed attempts do not count. A live gap means more than five minutes between observations with the same starter game live at both ends. This cannot detect games missed entirely.
+- **Final score changed** compares the first observed final with a later fresh final for both teams. Revisions between finals do not create plays or momentum swings. Older weeks may lack a first final or observation history.
+
 ## Game-day features
 
 - **TV** requests fullscreen and enlarges scores on wide displays. Use **Exit TV** or Escape to return. If the browser blocks fullscreen, the larger layout still works in the current window.

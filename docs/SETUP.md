@@ -141,6 +141,12 @@ pnpm dev
 
 No extra secrets, storage bindings or migrations are required. Season requests up to 17 earlier dashboards on opening week 18. The optional previous-year comparison adds at most 18. Each dashboard fans out to configured leagues. Completed weeks use the existing six-hour cache when the NFL scoreboard is final. Check Worker CPU and Durable Object reads after the first cold load. Confirm ESPN returns historical rosters and the correct owner before relying on year-over-year figures. A previous-season request always uses SWID ownership lookup even with a configured team number.
 
+### Verify collection and scores
+
+Open Recap and expand the observation count. Compare its latest scheduled fetch with Worker logs during a game. A scheduled check can reuse an existing fresh cache entry, so the timestamp only advances when the scheduler starts a successful upstream refresh. It can remain empty during active foreground polling. No new bindings or migrations are needed. The summary shares the existing snapshot write and is archived at rollover even if the feed is empty.
+
+Compare **Check scores** values to the corresponding ESPN scoring week. A delayed source or manual adjustment can produce a difference. The first observed final is saved only for fresh NFL status. Historical reads do not create a baseline. In replay, move backward across a recorded score change and check that the observation count follows the recording.
+
 ### Replay a recorded game day
 
 Replay mode runs the app against a recorded Sunday instead of live ESPN. Use it for live testing midweek, in the offseason, or for demos.

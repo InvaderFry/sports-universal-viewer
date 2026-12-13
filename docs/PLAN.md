@@ -324,12 +324,16 @@ interface Adapter {
 - [x] Section order, compact cards, close thresholds and league importance persist per device.
 - [ ] Verify previous-season roster data, historical scoring totals, three-league cold-load usage and physical device layouts in production after approval.
 
+### Score checks and observation coverage
+
+- [x] Compare weekly scoring sources to the cent and flag differences on cards, in matchups and in Recap. Never compare the weekly starter sum against a cumulative playoff total. When a roster total is missing, prefer the ESPN scoring period, then a single-week live total, then the starter sum.
+- [x] Store a bounded observation summary with each successful current snapshot and archive it at rollover, including quiet weeks. Count gaps only across matching live NFL games with fresh status. Keep the first confirmed final separate from subsequent revisions. Replay restores coverage from the recording clock.
+- [ ] Validate discrepancy frequency against private live leagues. Review a real stat correction and compare scheduled fetch timestamps to Cloudflare logs.
+
 ### Review and next priorities
 
 | Usefulness | Improvement | Reason and next check |
 |---|---|---|
-| ★★★★★ | Score reconciliation | Compare the starter sum, roster total and ESPN weekly total. Highlight differences and later stat corrections. Keep platform totals authoritative. |
-| ★★★★★ | History coverage | Show first and last observation, missing intervals and last successful scheduled refresh per league. A quiet feed alone cannot distinguish a quiet game from an outage. |
 | ★★★★☆ | Forecast calibration | For independent compound Poisson scoring with exponential burst size b and absolute remaining mean m, variance is 2mb. The clock scales the mean. A one-player analytical test checks event frequency. Collect resolved matchups before changing burst sizes, negative scoring, QB and receiver dependence or opponent effects. Score held-out weeks against a simple baseline and check calibration by probability band. |
 | ★★★★☆ | Closed-app Web Push | Keep disabled pending a device and privacy pilot. Use authenticated same-origin subscription and removal routes, owner-scoped storage, explicit league and event choices, VAPID secrets, encrypted payloads and a generic lock-screen default. Restrict destinations to supported push services, reject redirects, expire dead endpoints and deduplicate by device, league, week and event transition. Use scheduled collection for delivery, measure CPU and subrequests on Free, and test permission from a user gesture in an installed iOS Home Screen app. See [WebKit guidance](https://webkit.org/blog/13878/web-push-for-web-apps-on-ios-and-ipados/) and [Web Push encryption](https://www.rfc-editor.org/rfc/rfc8291). |
 | ★★★☆☆ | NFL play text | Current scoreboard fixtures lack play-level attribution. The public ESPN summary request was blocked by the development proxy. Record sanitized drive and play data first. Require matching game and athlete IDs, time interval, scoring rules and a unique reconciled delta. Keep snapshot descriptions for corrections, ambiguous or bundled changes. |
