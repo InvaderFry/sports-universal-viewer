@@ -88,6 +88,7 @@ Run `pnpm --filter worker exec tsx scripts/backtest.ts` for a local forecast che
 | `GET /api/health` | Each league DO's state (last success, failCount, next retry, cache age) and NFL state. |
 | `GET /api/phase0/settings` | Every league's playoff format, teams and scoring. |
 | `GET /api/raw/espn/:leagueId` | ESPN's raw JSON (for checking the field mapping). |
+| `GET /api/push` | Whether closed-app notifications are on, with the public VAPID key. `POST /api/push/subscribe`, `status`, `unsubscribe` and `test` manage this device (same-origin JSON only, 404 while off). |
 | `GET /api/login` | Re-runs the Access login (used when the session expires inside the PWA). |
 
 ## Background score collection
@@ -99,5 +100,7 @@ This adds scheduled Worker and Durable Object usage and can increase ESPN reques
 ## Game-day alerts
 
 Open **Game-day alerts** and check **Enable alerts**. Choose leagues and events on each device. Alerts appear inside the app by default. The separate device notification button requests browser permission and can show scores on the lock screen. Preferences stay in local storage. Alert history lasts only for the current session and is cleared when leaving the live week.
+
+**When the app is closed** appears only after the owner turns on Web Push. It is off by default. See [closed-app notifications](docs/SETUP.md#closed-app-notifications-off-by-default). Scheduled score checks send lead changes, close games, new lineup warnings and finals to each subscribed device, using that device's league and event choices. The lock screen shows generic text unless the device opts in to league names and scores. On iPhone and iPad, it works only in the app added to the Home Screen.
 
 Alerts compare each league’s latest reliable snapshot with its previous reliable snapshot while the page is open. After an outage, the app can report a change still visible on recovery. It cannot reconstruct temporary leads that reversed between updates. The initial snapshot, historical weeks, simulation, replay and stale results do not generate alerts. Background collection records scores while the app is closed, but it does not send web push notifications. Browser polling pauses while hidden.

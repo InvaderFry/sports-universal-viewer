@@ -1,20 +1,9 @@
 import type { LeagueCard } from './types';
 import { gameWhen } from './format';
+import { lineupIssues } from '../../worker/src/alertEvents';
 
-export const unavailable = (status?: string) =>
-  !!status && ['OUT', 'INACTIVE', 'INJURY_RESERVE', 'IR', 'SUSPENDED', 'SUSPENSION', 'PUP'].includes(status);
+export { unavailable } from '../../worker/src/alertEvents';
 
 export function lineupWarnings(card: LeagueCard, week: number) {
-  const m = card.matchup;
-  if (card.stale || !m?.opponent || m.scoringPeriodId !== week || m.nflStatusStale ||
-      m.scoringPeriodComplete || !['live', 'pre'].includes(m.status)) return [];
-  return m.me.starters.flatMap(({ slot, player, game, gameStatus }) => {
-    if (!player) return [slot + ' is empty'];
-    if (gameStatus === 'unknown') return [];
-    if (!game) return [player.name + ' · no game scheduled'];
-    if (game.state !== 'pre') return [];
-    const status = player.injuryStatus;
-    if (!status || (!unavailable(status) && !['QUESTIONABLE', 'DOUBTFUL', 'DAY_TO_DAY'].includes(status))) return [];
-    return [player.name + ' · ' + status.replaceAll('_', ' ').toLowerCase() + ' · ' + gameWhen(game)];
-  });
+  return lineupIssues(card, week, gameWhen).map(issue => issue.text);
 }

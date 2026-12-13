@@ -96,7 +96,26 @@ Review `worker/wrangler.toml` before deploying. The default production configura
 
 - To skip collection, set `BACKGROUND_SCORES = "false"`. To stop scheduled invocations as well, set `crons = []` under `[triggers]`. Redeploy and verify the trigger list in Cloudflare.
 - To verify collection, check scheduled events and Worker logs during a regular-season game. Close the dashboard for several minutes, then check the league update times and recorded score changes on return. Monitor request, CPU, duration and write usage. See [the plan](PLAN.md#32-background-score-collection) for game windows.
-- Scheduled refreshes collect scores independently of browser permissions. Notifications compare live updates while the page is open. Replay and local development skip scheduled collection.
+- Scheduled refreshes collect scores independently of browser permissions. In-app alerts compare live updates while the page is open. Replay and local development skip scheduled collection.
+
+### Closed-app notifications (off by default)
+
+Closed-app notifications use Web Push from scheduled collection, so they need `BACKGROUND_SCORES = "true"` and the cron trigger. They add no paid service. Each device's subscription is stored in an owner-only `PushDO` Durable Object. The deploy adds a `v2` migration for it.
+
+1. Generate keys once: `pnpm vapid:keys`. It prints the values without saving them.
+2. Store them as secrets: `pnpm --filter worker exec wrangler secret put VAPID_PUBLIC_KEY`, then `VAPID_PRIVATE_KEY` and `VAPID_SUBJECT` (for example `mailto:you@example.com`). Push services may use the subject to contact you.
+3. Set `WEB_PUSH = "true"` in `worker/wrangler.toml` and deploy. `GET /api/push` should now return `"enabled": true`.
+4. On each device, open **Game-day alerts → When the app is closed** and choose **Turn on for this device**. On iPhone and iPad this works only in the app added to the Home Screen (iOS/iPadOS 16.4 or later). Use **Send test** to confirm delivery.
+
+Notes for the pilot:
+
+- The lock screen shows generic text such as "A lead changed in one of your matchups." unless the device checks **Show league names and scores on the lock screen**. Payloads are encrypted for the device either way.
+- Supported events are lead changes, close games, new lineup warnings and finals. Win-chance alerts need the open app. Each device uses its own league, event and close-margin choices.
+- Notifications follow the two-minute schedule and the regular-season game windows, so they can arrive a few minutes after a change. Each transition is sent at most once per device. Changes between two scheduled checks can be combined or missed.
+- Only Google, Mozilla, Apple and Windows push services are accepted. Redirects are not followed. A device is removed when its push service reports it gone (404/410), when its subscription expires, or after five failed sends spread over at least a day. At most 10 devices are kept.
+- Writes require a same-origin JSON request behind Access. Unsubscribing from the app deletes the device record and its sent history.
+- To turn it off, set `WEB_PUSH = "false"` and deploy. Subscriptions stay stored but receive nothing. Replacing the VAPID keys invalidates every device, so turn notifications on again afterwards.
+- Watch Worker CPU, Durable Object requests and subrequests during the first live window. Each run makes at most 30 sends.
 
 ## 6. Local dev and fixtures
 

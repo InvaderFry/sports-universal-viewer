@@ -41,6 +41,8 @@ export default defineConfig({
           },
         ],
         cleanupOutdatedCaches: true,
+        // Push and notification-click handlers (closed-app notifications).
+        importScripts: ['/push-sw.js'],
       },
     }),
   ],

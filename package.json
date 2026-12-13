@@ -12,7 +12,8 @@
     "test:e2e": "pnpm --filter web test:e2e",
     "typecheck": "pnpm --filter worker typecheck",
     "record:espn": "pnpm --filter worker record:espn",
-    "sanitize:fixtures": "pnpm --filter worker sanitize:fixtures"
+    "sanitize:fixtures": "pnpm --filter worker sanitize:fixtures",
+    "vapid:keys": "pnpm --filter worker vapid:keys"
   },
   "pnpm": {
     "onlyBuiltDependencies": [

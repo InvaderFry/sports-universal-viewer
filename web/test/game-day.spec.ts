@@ -413,6 +413,63 @@ test('alerts compare fresh snapshots once, respect muted leagues and persist set
   await expect(page.locator('.alert-list')).toHaveCount(0);
 });
 
+test('closed-app notifications subscribe this device with the alert choices, sync changes and turn off', async ({ page }) => {
+  await page.addInitScript(() => {
+    const w = window as any;
+    w.__push = { subscribed: false, unsubscribed: 0 };
+    const sub = {
+      endpoint: 'https://fcm.googleapis.com/fcm/send/test-device',
+      toJSON: () => ({ endpoint: sub.endpoint, expirationTime: null, keys: { p256dh: 'p', auth: 'a' } }),
+      unsubscribe: async () => { w.__push.subscribed = false; w.__push.unsubscribed++; return true; },
+    };
+    w.PushManager = function PushManager() {};
+    w.Notification = { permission: 'default', requestPermission: async () => 'granted' };
+    const pushManager = {
+      getSubscription: async () => (w.__push.subscribed ? sub : null),
+      subscribe: async (opts: any) => { w.__push.subscribed = true; w.__push.key = opts.applicationServerKey.length; return sub; },
+    };
+    Object.defineProperty(navigator, 'serviceWorker', { configurable: true, value: { getRegistration: async () => ({ pushManager }) } });
+  });
+  const posts: { path: string; body: any }[] = [];
+  const key = 'B' + 'A'.repeat(86);
+  await page.route('**/api/push', route => route.fulfill({ json: { enabled: true, publicKey: key, events: ['lead', 'close', 'lineup', 'final'] } }));
+  await page.route('**/api/push/*', route => {
+    const path = new URL(route.request().url()).pathname.split('/').pop()!;
+    posts.push({ path, body: route.request().postDataJSON() });
+    return route.fulfill({ json: path === 'status' ? { subscribed: false } : path === 'test' ? { outcome: 'sent' } : { id: 'x' } });
+  });
+  await page.route('**/api/dashboard', route => route.fulfill({ json: dashboard(12, [card(live), card(live, { leagueId: '2', leagueName: 'Office' })]) }));
+  await page.goto('/');
+  await page.getByText('Game-day alerts · Off').click();
+  await expect(page.getByText('When the app is closed')).toBeVisible();
+  await page.getByRole('button', { name: 'Turn on for this device' }).click();
+  await expect(page.getByText('Notifications are on for this device.')).toBeVisible();
+  await expect(page.getByText('Game-day alerts · Closed app')).toBeVisible();
+  expect(await page.evaluate(() => (window as any).__push.key)).toBe(65);
+  expect(posts.at(-1)).toEqual({ path: 'subscribe', body: {
+    subscription: { endpoint: 'https://fcm.googleapis.com/fcm/send/test-device', expirationTime: null, keys: { p256dh: 'p', auth: 'a' } },
+    prefs: { leagues: ['1', '2'], events: ['lead', 'lineup', 'final'], close: 5, detail: 'generic' },
+  } });
+  await page.getByRole('checkbox', { name: 'Office' }).uncheck();
+  await page.getByLabel('Show league names and scores on the lock screen').check();
+  await expect.poll(() => posts.at(-1)?.body.prefs).toEqual({ leagues: ['1'], events: ['lead', 'lineup', 'final'], close: 5, detail: 'full' });
+  await page.getByRole('button', { name: 'Send test' }).click();
+  await expect(page.getByText('Test sent. It can take a few seconds to arrive.')).toBeVisible();
+  await page.getByRole('button', { name: 'Turn off for this device' }).click();
+  await expect(page.getByText('Notifications are off for this device.')).toBeVisible();
+  expect(posts.at(-1)).toEqual({ path: 'unsubscribe', body: { endpoint: 'https://fcm.googleapis.com/fcm/send/test-device' } });
+  expect(await page.evaluate(() => (window as any).__push.unsubscribed)).toBe(1);
+});
+
+test('closed-app notifications stay hidden when the server has them off', async ({ page }) => {
+  await page.route('**/api/push', route => route.fulfill({ json: { enabled: false } }));
+  await page.route('**/api/dashboard', route => route.fulfill({ json: dashboard(12, [card(live)]) }));
+  await page.goto('/');
+  await page.getByText('Game-day alerts · Off').click();
+  await expect(page.getByLabel('Enable alerts')).toBeVisible();
+  await expect(page.getByText('When the app is closed')).toHaveCount(0);
+});
+
 test('TV mode enlarges scores with a fallback when fullscreen is unavailable', async ({ page }) => {
   await page.addInitScript(() => Object.defineProperty(document, 'fullscreenEnabled', { value: false }));
   await page.route('**/api/dashboard', route => route.fulfill({ json: dashboard(12, [card(live)]) }));

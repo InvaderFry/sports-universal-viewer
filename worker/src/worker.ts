@@ -4,7 +4,7 @@ import type { Env } from './env';
 import app from './index';
 import { STATIC, BUILT } from './static.gen';
 
-export { LeagueDO, NflDO } from './durableObjects';
+export { LeagueDO, NflDO, PushDO } from './durableObjects';
 
 const SECURITY_HEADERS: Record<string, string> = {
   'X-Content-Type-Options': 'nosniff',
