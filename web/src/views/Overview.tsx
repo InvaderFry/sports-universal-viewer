@@ -1,3 +1,4 @@
+import { WinChance } from '../components/WinChance';
 import { WeekSummary } from './WeekSummary';
 import type { LeagueCard } from '../types';
 import { ago, errorText, inSeconds, marginText, projText, pts, signClass, statusLabel } from '../format';
@@ -46,6 +47,7 @@ export function MatchupCard({ card, now, onOpen, week, plays = [] }: { card: Lea
         <>
           <div className={`margin ${m.margin > 0.005 ? 'up' : m.margin < -0.005 ? 'down' : ''}`}>{m.opponent ? marginText(m.margin) : 'Bye week'}</div>
           {proj && <div className={`proj ${signClass(m.projectedMargin)}`}>{proj}</div>}
+          <WinChance card={card} />
           <div className="teams">
             <div className="side">
               <div className="tname">{m.me.name}</div>

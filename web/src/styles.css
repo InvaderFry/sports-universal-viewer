@@ -335,3 +335,8 @@ select, .btn {
 .scenario legend, .scenario output { font-weight: 700; }
 .scenario label, .scenario > div { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 4px 0; flex-wrap: wrap; }
 .scenario input { width: 96px; font-size: 16px; padding: 7px; background: var(--surface-2); color: var(--text); border: 1px solid var(--line); border-radius: 6px; }
+
+.win-chance { display: flex; align-items: center; gap: 12px; margin: 8px 0; font-size: 13px; color: var(--muted); }
+.win-chance b { color: var(--text); }
+.chance-track { flex: 1; height: 6px; border-radius: 6px; overflow: hidden; background: var(--line); }
+.chance-track span { display: block; height: 100%; background: var(--accent); }

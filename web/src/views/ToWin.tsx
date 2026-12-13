@@ -1,3 +1,4 @@
+import { WinChance } from '../components/WinChance';
 import { WhatIf } from './WhatIf';
 import { useMemo } from 'react';
 import type { LeagueCard, PlayerSlot } from '../types';
@@ -29,6 +30,7 @@ export function ToWin({ cards, week, currentWeek }: { cards: LeagueCard[]; week?
   return (
     <>
       <h1 className="view-title">What do I need to win?</h1>
+      <details className="muted"><summary>How win chances are estimated</summary>4,096 simulations use current scores, player projections, position and time left. They assume independent scoring and count ties separately from wins. These experimental estimates have not been validated against historical results. Missing or delayed data and future playoff weeks can prevent an estimate.</details>
       {scenarios.length > 0 && <p className="muted">Unfinished matchups ranked by known projected points remaining on both sides.</p>}
       {missing.length > 0 && <p className="fresh-warn">Scores unavailable in {missing.map((c) => c.leagueName).join(', ')}.</p>}
       {scenarios.length === 0 && <p className="muted">No unfinished head-to-head matchups to show.</p>}
@@ -43,6 +45,7 @@ export function ToWin({ cards, week, currentWeek }: { cards: LeagueCard[]; week?
               {matchup.roundLabel && <span className="chip chip-accent">{matchup.roundLabel}</span>}
             </header>
             <div className={`margin ${matchup.margin > 0 ? 'up' : matchup.margin < 0 ? 'down' : ''}`}>{marginText(matchup.margin)}</div>
+            <WinChance card={card} />
             <p className="game-day-target">
               {matchup.margin > 0 ? 'Your opponent needs' : matchup.margin < 0 ? 'You need' : 'Either side needs'} <b>{pts(pointsToLead)} net points</b> to take the lead.
             </p>

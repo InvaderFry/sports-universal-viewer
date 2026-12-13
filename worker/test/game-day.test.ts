@@ -1,3 +1,4 @@
+import { forecast } from '../../web/src/forecast';
 import { describe, expect, it } from 'vitest';
 import type { LeagueCard, LeagueConfig, Matchup, NflState, PlayerSlot } from '../src/adapters/types';
 import type { Env } from '../src/env';
@@ -161,5 +162,27 @@ describe('Stored recap history', () => {
     });
     expect(response.status).toBe(200);
     expect(await response.json()).toMatchObject({ nflWeek: 12, recaps: { '1': { finalMargin: -7, leadChangeCount: 1 } } });
+  });
+});
+
+describe('win estimates', () => {
+  it('uses stable draws and responds monotonically to score changes', () => {
+    const base = forecast(card(matchup(-6)))!;
+    expect(base.win).toBeGreaterThan(0.2);
+    expect(base.win).toBeLessThan(0.8);
+    expect(forecast(card(matchup(-6)))).toEqual(base);
+    expect(base.win + base.gain).toEqual(forecast(card(matchup(0)))!.win);
+    expect(base.win + base.loss).toEqual(forecast(card(matchup(-12)))!.win);
+    expect(base.gain).toBeGreaterThan(0);
+    expect(base.loss).toBeLessThan(0);
+  });
+
+  it('withholds unreliable or resolved forecasts', () => {
+    const m = matchup(1);
+    const missing = { ...m.me, starters: [{ ...player, projected: undefined }] };
+    for (const c of [card(m, { stale: true }), card({ ...m, opponent: null }), card({ ...m, me: missing }),
+      card({ ...m, nflStatusStale: true }), card({ ...m, matchupWeeks: [12, 13] }), card(matchup(1, 12, 'final'))]) {
+      expect(forecast(c)).toBeUndefined();
+    }
   });
 });
