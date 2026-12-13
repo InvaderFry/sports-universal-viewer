@@ -631,7 +631,7 @@ test('forecast check scores saved snapshots of finished matchups only when asked
   await expect(check.locator('.metric').first()).toContainText('2');
   await expect(check.getByText(/^Before kickoff · 1$/)).toBeVisible();
   await expect(check.getByRole('status')).toContainText('Office');
-  await expect(check.locator('.metric', { hasText: 'Before kickoff' })).toContainText(/0\.\d{3} \/ 0\.0\d{2}/);
+  await expect(check.locator(':scope > .metric', { hasText: 'Before kickoff' })).toContainText(/0\.\d{3} \/ 0\.0\d{2}/);
   const stage = check.getByLabel('Forecast stage');
   await stage.selectOption('pre');
   await expect(check.getByText('won 100%')).toBeVisible();
@@ -639,12 +639,40 @@ test('forecast check scores saved snapshots of finished matchups only when asked
   await stage.selectOption('half');
   await expect(check.getByText('won 0%')).toBeVisible();
   await expect(check.getByText('won 100%')).toHaveCount(0);
+  await check.getByText('Saved matchups · 3').click();
+  const games = check.locator('.forecast-history section');
+  await expect(games).toHaveCount(3);
+  await expect(games.first()).toContainText('Awaiting final');
+  await expect(games.first()).toContainText('Saved');
+  await expect(games.nth(1)).toContainText('Won by 12.00');
+  await expect(games.nth(1)).toContainText(/Before kickoff\d+%/);
+  await expect(games.last()).toContainText('Lost by 5.00');
+  await expect(games.last()).toContainText(/About 50% played\d+%/);
   await page.getByLabel('Explore').selectOption('1');
   await expect(check.getByText('Forecasts scored')).toHaveCount(0);
   expect(requests).toBe(1);
   await check.getByRole('button', { name: 'Check forecasts' }).click();
   await expect(check.getByText('Forecasts scored')).toBeVisible();
   await expect(check.getByRole('status')).toHaveCount(0);
+});
+
+test('forecast history explains pending snapshots and finals without samples', async ({ page }) => {
+  const pending = { season: 2026, matchupPeriodId: 12, me: '1', opponent: '2',
+    samples: [{ stage: 'half', progress: 0.5, at: 'a', matchup: live }] };
+  const tied = { ...pending, matchupPeriodId: 11, samples: [], final: { margin: 0, at: 'b' } };
+  await page.route('**/api/calibration', route => route.fulfill({ json: { generatedAt: now.toISOString(), leagues: [
+    { leagueId: '1', leagueName: 'Home League', season: 2026, records: [tied, pending] },
+  ] } }));
+  await page.route('**/api/dashboard*', route => route.fulfill({ json: dashboard(12, [card(live)]) }));
+  await page.goto('/#/season');
+  const check = page.locator('.forecast-check');
+  await check.getByRole('button', { name: 'Check forecasts' }).click();
+  await check.getByText('Saved matchups · 2').click();
+  await expect(check).not.toContainText('Snapshots start with the next live week');
+  await expect(check).toContainText('1 awaiting final · 1 final without snapshots');
+  await expect(check.locator('section').last()).toContainText('Tied');
+  await expect(check.getByText('No snapshots saved')).toBeVisible();
+  await expect(check.getByText('Forecasts scored')).toHaveCount(0);
 });
 
 test('forecast check distinguishes unavailable leagues from empty history', async ({ page }) => {

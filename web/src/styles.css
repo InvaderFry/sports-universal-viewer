@@ -258,6 +258,9 @@ select, .btn {
 .game-day-card .game-day-teams { margin-bottom: 8px; }
 .forecast-check h3 { font-size: 14px; margin: 14px 0 4px; color: var(--muted); }
 .forecast-check .btn { margin-bottom: 8px; }
+.forecast-history { margin-top: 12px; }
+.forecast-history summary { cursor: pointer; color: var(--accent); font-weight: 600; padding: 12px 0; }
+.forecast-history section { padding: 10px 0; border-top: 1px solid var(--line); }
 .game-day-target { margin: 8px 0 4px; }
 .game-day-columns { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; border-top: 1px solid var(--line); margin-top: 12px; padding-top: 12px; }
 .game-day-columns h3 { font-size: 13px; margin: 0 0 6px; }
