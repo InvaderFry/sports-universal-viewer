@@ -49,7 +49,7 @@ function Rows({ mine, theirs }: { mine: PlayerSlot[]; theirs: PlayerSlot[] }) {
   );
 }
 
-export function MatchupView({ card, now, onBack, onPrev, onNext, week }: { card: LeagueCard; now: number; onBack: () => void; onPrev?: () => void; onNext?: () => void; week?: number }) {
+export function MatchupView({ card, pinned, onPin, now, onBack, onPrev, onNext, week }: { card: LeagueCard; pinned: boolean; onPin: () => void; now: number; onBack: () => void; onPrev?: () => void; onNext?: () => void; week?: number }) {
   const m = card.matchup;
   const touch = useRef<{ x: number; y: number } | null>(null);
 
@@ -88,6 +88,7 @@ export function MatchupView({ card, now, onBack, onPrev, onNext, week }: { card:
         <div className="league">
           {card.leagueName} {card.scoringLabel && <span className="chip">{card.scoringLabel}</span>} {m?.roundLabel && <span className="chip chip-accent">{m.roundLabel}</span>}
         </div>
+        <button className="btn" aria-pressed={pinned} onClick={onPin}>{pinned ? 'Unpin league' : 'Pin league'}</button>
         <div className={`fresh fresh-${card.error ? 'bad' : card.stale ? 'warn' : 'ok'}`}>
           {card.error ? `${errorText(card.error)} · ` : ''}updated {ago(card.lastSuccessAt, now)}
         </div>

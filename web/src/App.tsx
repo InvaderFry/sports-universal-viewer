@@ -60,7 +60,15 @@ export function App() {
   const cards = useMemo(() => q.data?.leagues.map((card) => q.isError ? { ...card, stale: true } : card) ?? [], [q.data?.leagues, q.isError]);
   const feed = q.data?.feed ?? [];
   const plays = useMemo(() => groupFeed(feed), [feed]);
-  const ordered = sortCards(cards, sort);
+  const [pinList, setPinList] = useStoredState<string>('pinned-leagues', '');
+  const pinned = new Set(pinList.split(',').filter(Boolean));
+  const togglePin = (id: string) => {
+    const next = new Set(pinned);
+    if (next.has(id)) next.delete(id);
+    else next.add(id);
+    setPinList([...next].join(','));
+  };
+  const ordered = sortCards(cards, sort, pinned);
   const detailId = hash.startsWith('#/m/') ? decodeURIComponent(hash.slice(4)) : null;
   const detailIdx = detailId ? ordered.findIndex((c) => c.leagueId === detailId) : -1;
   const open = (id: string) => (window.location.hash = `#/m/${encodeURIComponent(id)}`);
@@ -196,6 +204,8 @@ export function App() {
           <MatchupView
             key={`${ordered[detailIdx].leagueId}:${ordered[detailIdx].matchup?.scoringPeriodId ?? ''}`}
             card={ordered[detailIdx]}
+            pinned={pinned.has(ordered[detailIdx].leagueId)}
+            onPin={() => togglePin(ordered[detailIdx].leagueId)}
             now={now}
             week={shownWeek ?? undefined}
             onBack={back}
@@ -203,7 +213,7 @@ export function App() {
             onNext={detailIdx < ordered.length - 1 ? () => open(ordered[detailIdx + 1].leagueId) : undefined}
           />
         ) : (
-          <Overview cards={cards} now={now} sort={sort} onOpen={open} plays={pastWeek ? [] : plays} week={shownWeek ?? undefined} />
+          <Overview cards={ordered} now={now} pinned={pinned} onOpen={open} plays={pastWeek ? [] : plays} week={shownWeek ?? undefined} />
         )}
       </main>
     </div>

@@ -345,3 +345,20 @@ test('lineup checks identify pregame issues only in fresh current lineups', asyn
   await check.getByRole('link').click();
   await expect(page).toHaveURL(/#\/m\/1$/);
 });
+
+test('league pins survive reload and determine matchup navigation order', async ({ page }) => {
+  await page.route('**/api/dashboard', route => route.fulfill({ json: dashboard(12, [
+    card({ ...live, margin: 1 }), card({ ...live, margin: -25 }, { leagueId: '2', leagueName: 'Office' }),
+  ]) }));
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Office matchup details' }).click();
+  await page.getByRole('button', { name: 'Pin league' }).click();
+  await page.getByRole('button', { name: 'All matchups' }).click();
+  await page.reload();
+  await expect(page.locator('.card').first()).toContainText('Office');
+  await page.locator('.card').first().click();
+  await expect(page.getByRole('button', { name: 'Previous matchup' })).toBeDisabled();
+  await page.getByRole('button', { name: 'Unpin league' }).click();
+  await page.getByRole('button', { name: 'Previous matchup' }).click();
+  await expect(page.locator('.detail-head')).toContainText('Home League');
+});
