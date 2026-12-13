@@ -275,3 +275,27 @@ test('game to watch groups shared starters and ignores delayed NFL data', async 
   await expect(pick.locator('li').first()).toContainText('Office');
   await expect(pick).not.toContainText('Delayed');
 });
+
+test('what-if edits use only remaining points, handle ties and reset', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 800 });
+  const slot = live.me.starters.find(s => s.game?.state === 'in')!;
+  const starter = { ...slot, projected: 10, game: { ...slot.game!, state: 'pre' as const } };
+  const m = { ...live, margin: -3.25, me: { ...live.me, starters: [starter] },
+    opponent: { ...live.opponent!, starters: [{ ...starter, projected: 5 }] } };
+  await page.route('**/api/dashboard', route => route.fulfill({ json: dashboard(12, [card(m)]) }));
+  await page.goto('/');
+  await page.getByRole('link', { name: 'To Win' }).click();
+  await expect(page.getByText('8.26 more points')).toBeVisible();
+  await page.getByText('What if?').click();
+  const result = page.locator('.scenario output');
+  const inputs = page.getByRole('spinbutton');
+  await expect(result).toHaveText('Ahead by 1.75');
+  await inputs.first().fill('8.25');
+  await expect(result).toHaveText('Tied');
+  await inputs.last().fill('5.01');
+  await expect(result).toHaveText('Behind by 0.01');
+  await inputs.first().fill('');
+  await expect(result).toHaveText('Enter all remaining points');
+  await page.getByRole('button', { name: 'Reset estimates' }).click();
+  await expect(result).toHaveText('Ahead by 1.75');
+});

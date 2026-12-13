@@ -1,3 +1,4 @@
+import { WhatIf } from './WhatIf';
 import { useMemo } from 'react';
 import type { LeagueCard, PlayerSlot } from '../types';
 import { marginText, one, pts } from '../format';
@@ -54,6 +55,7 @@ export function ToWin({ cards, week, currentWeek }: { cards: LeagueCard[]; week?
               <Starters heading={matchup.status === 'unknown' ? 'Opponent starters' : 'Opponent starters left'} estimate={theirEstimate} slots={theirs} />
             </div>
             {matchup.matchupWeeks.some((week) => week > matchup.scoringPeriodId) && <p className="muted">Another week remains in this matchup.</p>}
+            <WhatIf key={matchup.scoringPeriodId} mine={mine} theirs={theirs} margin={matchup.margin} />
           </article>
         ))}
       </div>

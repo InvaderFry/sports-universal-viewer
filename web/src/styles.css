@@ -328,3 +328,10 @@ select, .btn {
 .watch summary::marker { color: var(--accent); }
 .watch strong, .watch b { color: var(--text); }
 .watch span { display: block; padding-left: 16px; }
+.scenario { margin-top: 16px; font-size: 14px; }
+.scenario summary { cursor: pointer; color: var(--accent); font-weight: 600; }
+.scenario p { color: var(--muted); }
+.scenario fieldset { padding: 8px 0; border: 0; margin: 0; min-width: 0; }
+.scenario legend, .scenario output { font-weight: 700; }
+.scenario label, .scenario > div { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 4px 0; flex-wrap: wrap; }
+.scenario input { width: 96px; font-size: 16px; padding: 7px; background: var(--surface-2); color: var(--text); border: 1px solid var(--line); border-radius: 6px; }
