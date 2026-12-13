@@ -13,7 +13,7 @@ function marginWords(m: number): string {
   return `now ${m > 0 ? 'up' : 'down'} ${one(m)}`;
 }
 
-function PlayRow({ p, now, showWeek }: { p: FeedPlay; now: number; showWeek: boolean }) {
+function PlayRow({ p, now, showWeek, pastWeek }: { pastWeek: boolean; p: FeedPlay; now: number; showWeek: boolean }) {
   return (
     <div className={`play ${p.net > 0.05 ? 'play-good' : p.net < -0.05 ? 'play-bad' : ''}`}>
       <div className="play-top">
@@ -29,7 +29,7 @@ function PlayRow({ p, now, showWeek }: { p: FeedPlay; now: number; showWeek: boo
           </div>
           <div className="pl-sub">
             <span>{p.position} <TeamTag abbr={p.nflTeam} /></span>
-            <span>{ago(p.at, now)}</span>
+            <span>{pastWeek ? new Date(p.at).toLocaleString() : ago(p.at, now)}</span>
           </div>
         </div>
         <div className="rt-net">
@@ -63,10 +63,11 @@ export function PlaysView({ feed, now, pastWeek, currentWeek }: { feed: FeedEven
     ['against', 'Against me'],
   ];
 
-  if (pastWeek) return <p className="muted">Plays are recorded live while games are on. Pick the current week to see them.</p>;
+  if (pastWeek && !plays.length) return <p className="muted">No saved scoring changes for this week.</p>;
 
   return (
     <div className="plays">
+      {pastWeek && <p className="muted">Saved scoring changes · Times reflect when scores were observed. Some plays may be combined or missing.</p>}
       <div className="rt-controls">
         <div className="seg" role="tablist" aria-label="Filter plays">
           {tabs.map(([k, label]) => (
@@ -85,7 +86,7 @@ export function PlaysView({ feed, now, pastWeek, currentWeek }: { feed: FeedEven
       ) : (
         <div className="play-list">
           {shown.map((p) => (
-            <PlayRow key={p.id} p={p} now={now} showWeek={Boolean(currentWeek && p.scoringPeriodId !== currentWeek)} />
+            <PlayRow pastWeek={pastWeek} key={p.id} p={p} now={now} showWeek={Boolean(currentWeek && p.scoringPeriodId !== currentWeek)} />
           ))}
         </div>
       )}

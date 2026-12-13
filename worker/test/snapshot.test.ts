@@ -260,3 +260,30 @@ describe('replay mode: each replayed week has its own live slot', () => {
     expect([...store.data.keys()].some((k) => k.endsWith(':current'))).toBe(false);
   });
 });
+
+it('archives live changes across rollover and restarts without recording later corrections as plays', async () => {
+  const store = memStore();
+  let now = T0;
+  let next = structuredClone(matchup);
+  const create = () => new SnapshotService({ store, now: () => now, getNfl: async () => liveNfl,
+    fetchMatchup: async () => structuredClone(next), sleep: async () => {} });
+  const svc = create();
+  await svc.getCard({ league });
+  now += 31000;
+  next.me.starters[0].points += 7;
+  const live = await svc.getCard({ league });
+  expect(live.feed[0].delta).toBe(7);
+  now += 31000;
+  next.scoringPeriodId++;
+  expect((await svc.getCard({ league })).feed).toEqual([]);
+  next = structuredClone(matchup);
+  const past = create();
+  const req = { league, week: 12 };
+  expect((await past.getCard(req)).feed).toEqual(live.feed);
+  now += 31000;
+  next.me.starters[0].points += 2;
+  expect((await past.getCard(req)).feed).toEqual(live.feed);
+  now += 31000;
+  next.me.teamId = 'different';
+  expect((await past.getCard(req)).feed).toEqual([]);
+});

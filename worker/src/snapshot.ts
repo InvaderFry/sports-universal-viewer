@@ -207,10 +207,18 @@ export class SnapshotService {
           this.recaps.set(recapKey, Promise.resolve(recap));
         }
       }
+      // Archive once at rollover, before replacing the live snapshot. Past
+      // week refreshes can include corrections, never new live observations.
+      const oldFeed = await this.loadFeed(key);
+      const prior = prev?.matchup;
+      if (!req.week && prior?.opponent && prior.scoringPeriodId !== matchup.scoringPeriodId && oldFeed.length) {
+        const archiveKey = this.key(req.league.season, prior.scoringPeriodId);
+        const archive = { me: prior.me.teamId, opponent: prior.opponent.teamId, feed: oldFeed };
+        await this.deps.store.put(`archive:${archiveKey}`, archive);
+      }
       await this.deps.store.put(`last:${key}`, last);
       this.last.set(key, last);
-      const events = diffSnapshots(prev?.matchup, matchup, { league: req.league, at: done, sinceMs: prev ? done - prev.fetchedAt : 0 });
-      const oldFeed = await this.loadFeed(key);
+      const events = req.week ? [] : diffSnapshots(prev?.matchup, matchup, { league: req.league, at: done, sinceMs: prev ? done - prev.fetchedAt : 0 });
       // The 'current' key spans weeks: at rollover, drop last week's plays even though no new events exist yet.
       const periodChanged = oldFeed.length > 0 && oldFeed.some((e) => e.scoringPeriodId !== matchup.scoringPeriodId);
       if (events.length || periodChanged) {
@@ -270,6 +278,13 @@ export class SnapshotService {
       nextRetryAt: retry.nextRetryAt && failing ? new Date(retry.nextRetryAt).toISOString() : null,
     };
     const matchup = card.matchup;
+    if (req.week) {
+      const saved = await this.deps.store.get<{ me: string; opponent: string; feed: FeedEvent[] }>(
+        `archive:${this.key(req.league.season, req.week)}`,
+      );
+      feed = saved && matchup?.opponent && saved.me === matchup.me.teamId && saved.opponent === matchup.opponent.teamId
+        ? saved.feed : [];
+    }
     const recapWeek = req.week ?? matchup?.scoringPeriodId;
     const recap = recapWeek && (!matchup || matchup.opponent)
       ? await this.loadRecap(`recap:${this.key(req.league.season, recapWeek)}`)
