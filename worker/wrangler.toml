@@ -32,8 +32,13 @@ new_sqlite_classes = ["LeagueDO", "NflDO"]
 [observability]
 enabled = true
 
+# Scheduled in UTC during fantasy football season.
+[triggers]
+crons = ["*/2 * * 1,9-12 *"]
+
 [vars]
 ENV = "prod"
+BACKGROUND_SCORES = "true"
 
 # Secrets (set with `wrangler secret put <NAME>`; never in this file). They
 # survive deploys, so CI can deploy without knowing them. See docs/SETUP.md.

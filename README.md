@@ -67,3 +67,9 @@ These estimates have not been calibrated on historical results. They omit correl
 | `GET /api/phase0/settings` | Every league's playoff format, teams and scoring. |
 | `GET /api/raw/espn/:leagueId` | ESPN's raw JSON (for checking the field mapping). |
 | `GET /api/login` | Re-runs the Access login (used when the session expires inside the PWA). |
+
+## Background score collection
+
+Deploying the included Wrangler configuration schedules a check every two minutes from September through January (UTC). The production Worker checks the cached NFL scoreboard even when the dashboard is closed. It refreshes configured current-season ESPN leagues during regular-season games, starting up to 15 minutes before kickoff and including final checks through six hours after kickoff. Live games always qualify. The existing league cache, upstream backoff and owner storage are shared with dashboard requests.
+
+This adds scheduled Worker and Durable Object usage and can increase ESPN requests. Set `BACKGROUND_SCORES = "false"` in `worker/wrangler.toml` before deploying to skip collection. Remove the cron entry as well to stop scheduled invocations. Local replay and incomplete production configurations skip collection. Changes between snapshots may still be combined or missed.
