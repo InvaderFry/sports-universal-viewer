@@ -1,8 +1,7 @@
-import { forecast } from '../forecast';
 import type { LeagueCard } from '../types';
 
 export function WinChance({ card }: { card: LeagueCard }) {
-  const estimate = forecast(card);
+  const estimate = card.stale ? undefined : card.estimate;
   if (!estimate) return null;
   const percent = Math.round(estimate.win * 100);
   return (

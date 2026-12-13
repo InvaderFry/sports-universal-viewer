@@ -1,13 +1,13 @@
 import { unavailable } from './lineup';
 import { remainingProjection } from '../../worker/src/gameClock';
-import type { LeagueCard } from './types';
+import type { Estimate, LeagueCard } from './types';
 
 // Uncalibrated model. Independent scoring opportunities arrive at a Poisson
 // rate. Larger average bursts imply more variance at the same projection.
 const burst: Record<string, number> = { QB: 1.8, RB: 2.2, WR: 2.8, TE: 2.6, K: 1.4, DST: 3 };
 const trials = 4096;
 
-function simulate(card: LeagueCard) {
+export function forecast(card: LeagueCard): Estimate | undefined {
   const m = card.matchup;
   if (card.stale || !m?.opponent || m.nflStatusStale || m.scoringPeriodComplete ||
       (m.status !== 'pre' && m.status !== 'live') || m.matchupWeeks.some(w => w > m.scoringPeriodId)) return;
@@ -47,10 +47,4 @@ function simulate(card: LeagueCard) {
   }
   const win = chance();
   return { win, gain: chance(6) - win, loss: chance(-6) - win };
-}
-
-const cache = new WeakMap<LeagueCard, ReturnType<typeof simulate>>();
-export function forecast(card: LeagueCard) {
-  if (!cache.has(card)) cache.set(card, simulate(card));
-  return cache.get(card);
 }

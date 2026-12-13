@@ -471,3 +471,29 @@ test('a shared starter cancels out within one matchup without hiding other leagu
   await expect(page.locator('.impact').filter({ hasText: 'Home League' })).toContainText(['0.0 pp', '0.0 pp']);
   await expect(page.locator('.impact').filter({ hasText: 'Office' })).toContainText(/\+\d+\.\d pp/);
 });
+
+test('TV mode tracks external fullscreen changes on the app document', async ({ page }) => {
+  await page.route('**/api/dashboard', route => route.fulfill({ json: dashboard(12, [card(live)]) }));
+  await page.goto('/');
+  const button = page.getByRole('button', { name: 'TV mode' });
+  const fullscreen = (selector: string) => page.evaluate(s => {
+    Object.defineProperty(document, 'fullscreenElement', { configurable: true, value: document.querySelector(s) });
+    document.dispatchEvent(new Event('fullscreenchange'));
+  }, selector);
+  await expect(button).toBeVisible();
+  await fullscreen('html');
+  await expect(button).toHaveAttribute('aria-pressed', 'true');
+  await fullscreen('main');
+  await expect(button).toHaveAttribute('aria-pressed', 'false');
+  await fullscreen('html');
+  await fullscreen('#missing');
+  await expect(button).toHaveAttribute('aria-pressed', 'false');
+});
+
+test('blocked simulation workers leave live scores available', async ({ page }) => {
+  await page.addInitScript(() => Object.defineProperty(window, 'Worker', { value: undefined }));
+  await page.route('**/api/dashboard', route => route.fulfill({ json: dashboard(12, [card(live)]) }));
+  await page.goto('/');
+  await expect(page.getByText('51.80', { exact: true })).toBeVisible();
+  await expect(page.locator('.win-chance')).toHaveCount(0);
+});

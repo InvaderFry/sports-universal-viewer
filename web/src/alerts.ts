@@ -1,5 +1,4 @@
 import type { LeagueCard } from './types';
-import { forecast } from './forecast';
 import { lineupWarnings } from './lineup';
 import { pts } from './format';
 
@@ -43,8 +42,8 @@ export function changes(before: LeagueCard, after: LeagueCard, week: number, ena
   }
   if (enabled.has('close') && Math.abs(a.margin) > 5 && Math.abs(b.margin) <= 5) messages.push('Within 5 points');
   if (enabled.has('odds')) {
-    const prior = forecast(before)?.win;
-    const current = forecast(after)?.win;
+    const prior = before.estimate?.win;
+    const current = after.estimate?.win;
     if (prior !== undefined && current !== undefined && Math.abs(current - prior) >= 0.1) {
       messages.push('Est. win chance ' + Math.round(prior * 100) + '% → ' + Math.round(current * 100) + '%');
     }

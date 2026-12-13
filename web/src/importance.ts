@@ -1,5 +1,4 @@
 import type { RootingImpact, RootingPlayer } from '../../worker/src/rooting';
-import { forecast } from './forecast';
 import type { LeagueCard } from './types';
 
 export interface WinImpact { total: number; effects: Map<RootingImpact, number> }
@@ -24,7 +23,7 @@ export function importance(cards: LeagueCard[], players: RootingPlayer[]) {
         effects.set(impact, 0);
         continue;
       }
-      const model = forecast(card);
+      const model = card.stale ? undefined : card.estimate;
       if (!model) continue;
       const effect = impact.side === 'me' ? model.gain : model.loss;
       total += effect;

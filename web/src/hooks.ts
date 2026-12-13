@@ -136,13 +136,11 @@ export function useTheme(): [ThemeChoice, () => void] {
 
 /** Keep the large score layout usable when embedded browsers deny fullscreen. */
 export function useTvMode() {
-  const [active, setActive] = useState(false);
+  const [active, setActive] = useState(() => document.fullscreenElement === document.documentElement);
   useEffect(() => {
-    const sync = () => {
-      if (!document.fullscreenElement) setActive(false);
-    };
+    const sync = () => setActive(document.fullscreenElement === document.documentElement);
     const escape = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') sync();
+      if (event.key === 'Escape' && !document.fullscreenElement) setActive(false);
     };
     document.addEventListener('fullscreenchange', sync);
     document.addEventListener('keydown', escape);
@@ -152,11 +150,20 @@ export function useTvMode() {
     };
   }, []);
   async function toggle() {
+    if (document.fullscreenElement === document.documentElement) {
+      try { await document.exitFullscreen(); }
+      catch { /* The browser may decline to exit. */ }
+      setActive(document.fullscreenElement === document.documentElement);
+      return;
+    }
+    if (!active && document.fullscreenEnabled) {
+      try {
+        await document.documentElement.requestFullscreen();
+        setActive(document.fullscreenElement === document.documentElement);
+        return;
+      } catch { /* Fall back to the windowed layout. */ }
+    }
     setActive(!active);
-    try {
-      if (active && document.fullscreenElement === document.documentElement) await document.exitFullscreen();
-      else if (!active && document.fullscreenEnabled) await document.documentElement.requestFullscreen();
-    } catch { /* Keep the large layout in the current window. */ }
   }
   return { active, toggle };
 }

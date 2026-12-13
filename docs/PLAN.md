@@ -249,7 +249,7 @@ interface Adapter {
      - **Projected margin, styled distinctly** (smaller, muted, labeled "proj"): "Proj: lose by 3.1".
      - **Starters left:** "2 left vs. 1 left" (and how many are playing now).
    - League name, scoring label (e.g., "Half PPR"), and "updated 12 s ago". If the card is stale or erroring, the label turns amber or red and the last good data stays visible.
-   - Experimental win-chance bars use 4,096 repeatable simulations per eligible matchup. Missing projections, stale data and future playoff weeks can suppress estimates. The model assumes independent scoring and still needs historical calibration.
+   - Experimental win-chance bars use 4,096 repeatable simulations per eligible matchup in a browser Web Worker. The dashboard omits estimates if the worker fails or exceeds one second. Missing projections, stale data and future playoff weeks can suppress estimates. The model assumes independent scoring and still needs historical calibration.
    - Sort by: closest current margin (default), closest projected margin, or league order.
    - A score that changes flashes green (me) or red (opponent) for a moment.
 2. **Matchup detail:** tap a card to see both starting lineups slot by slot (bench collapsed). Each player row: points, projection, NFL opponent, game clock / final, and possession and red-zone dots. Swipe between matchups.
@@ -258,7 +258,7 @@ interface Adapter {
 4. **Rooting** groups players by team or NFL game. Search by player, team abbreviation, position or league. Most important ranks the combined change in expected wins if a player scores six extra fantasy points in each eligible league. Exposure includes bench players and uses fresh leagues from the selected week.
 5. **To Win** distinguishes each side’s remaining projection and the score required to lead. What-if edits apply to one matchup and reset on leaving the view.
 6. **Plays and Recap** show current-week scoring changes and weekly lead changes. The interactive chart retains the last 120 observed margin changes in refresh order. Older recaps may lack a chart.
-7. **Game-day alerts** are opt-in per device. Choose leagues and events for lead changes, margins within five points, win-chance moves of at least ten percentage points, new lineup warnings and finals. Alerts compare live dashboard refreshes. Browser notifications require permission and can expose scores on a lock screen.
+7. **Game-day alerts** are opt-in per device. Choose leagues and events for lead changes, margins within five points, win-chance moves of at least ten percentage points, new lineup warnings and finals. Alerts compare the last two reliable snapshots per league. Failed and stale refreshes preserve the previous baseline and alert history. Browser notifications require permission and can expose scores on a lock screen.
 
 ## 9. Testing and dev workflow
 

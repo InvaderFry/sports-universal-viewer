@@ -203,8 +203,9 @@ it('retains the last 120 margin changes and starts fresh for a new week', () => 
 describe('game-day alerts', () => {
   const enabled = new Set(['lead', 'close', 'odds', 'final', 'lineup']);
   it('combines enabled events and sends just the result at full time', () => {
-    const before = card(matchup(-25));
-    const after = card(matchup(2));
+    const a = card(matchup(-25)), b = card(matchup(2));
+    const before = { ...a, estimate: forecast(a) };
+    const after = { ...b, estimate: forecast(b) };
     expect(changes(before, after, 12, enabled)).toEqual([
       'You took the lead by 2.00', 'Within 5 points', expect.stringContaining('Est. win chance'),
     ]);
