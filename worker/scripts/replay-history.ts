@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
-import type { LeagueConfig, Matchup } from '../src/adapters/types';
+import { observe as observeCoverage } from '../src/coverage';
+import type { Coverage, LeagueConfig, Matchup } from '../src/adapters/types';
 import { parseEspnMatchup, resolveMyTeamId, summarizeLeagueSettings } from '../src/adapters/espn';
 import { appendFeed, BIG_PLAY_PTS, diffSnapshots, type FeedEvent } from '../src/feed';
 import { parseScoreboard } from '../src/nflState';
@@ -7,7 +8,7 @@ import { updateRecap, type MatchupRecap } from '../src/recap';
 import { FEED_PER_CARD } from '../src/snapshot';
 import type { ReplayState } from './replay-server';
 
-type Observation = { at: number; feed: FeedEvent[]; recap?: MatchupRecap };
+type Observation = { coverage: Coverage; at: number; feed: FeedEvent[]; recap?: MatchupRecap };
 
 // Retain bounded feed/recap snapshots with shared event references. Never
 // keep an entire day's raw ESPN responses or full lineups in memory.
@@ -22,20 +23,23 @@ export class ReplayHistory {
     if (events.some(e => Math.abs(e.delta) >= BIG_PLAY_PTS)) this.jumps.add(at);
     const feed = appendFeed(last?.feed ?? [], events, FEED_PER_CARD);
     const recap = updateRecap(previous, matchup, last?.recap, new Date(at).toISOString());
-    series.push({ at, feed, recap });
+    const coverage = observeCoverage(previous, last?.coverage, matchup, new Date(at).toISOString());
+    series.push({ at, feed, recap, coverage });
     this.series.set(league.leagueId, series);
   }
 
   at(time: number) {
     const feed: FeedEvent[] = [];
+    const coverage: Record<string, Coverage> = {};
     const recaps: Record<string, MatchupRecap> = {};
     for (const [id, series] of this.series) {
       const frame = series.findLast(f => f.at <= time);
       if (!frame) continue;
+      coverage[id] = frame.coverage;
       feed.push(...frame.feed);
       if (frame.recap) recaps[id] = frame.recap;
     }
-    return { feed: feed.sort((a, b) => b.at.localeCompare(a.at)), recaps };
+    return { coverage, feed: feed.sort((a, b) => b.at.localeCompare(a.at)), recaps };
   }
 }
 

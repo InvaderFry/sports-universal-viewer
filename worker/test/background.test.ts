@@ -46,6 +46,7 @@ it('shares owner snapshots, skips replay and missing setup, and isolates league 
     await collectScores(env, now);
     expect(idFromName).toHaveBeenCalledWith('user:owner:espn:2');
     expect(getCard).toHaveBeenCalledTimes(1);
+    expect(getCard).toHaveBeenCalledWith(expect.objectContaining({ scheduled: true }));
     expect(warn).toHaveBeenCalledWith('Background refresh failures', 1, 'of', 2);
   } finally { warn.mockRestore(); }
 });

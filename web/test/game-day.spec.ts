@@ -569,3 +569,20 @@ test('shows weekly score differences without changing the matchup score', async 
   await expect(page.locator('.score-check')).toContainText('Live total49.00');
   await expect(page.locator('.scoreboard')).toContainText(live.me.points.toFixed(2));
 });
+
+test('shows recorded coverage and revised finals without mislabeling stale results', async ({ page }) => {
+  const first = '2026-11-29T19:00:00Z';
+  const last = now.toISOString();
+  const coverage = { first, last, count: 6, scheduled: last, gaps: 1, latestGap: { from: first, to: last },
+    firstFinal: { me: 111, opponent: 109, at: first } };
+  const m = { ...live, status: 'final' as const };
+  await page.route('**/api/dashboard', route => route.fulfill({ json: dashboard(12, [
+    card(m, { coverage }), card(m, { coverage, stale: true, leagueId: '2', leagueName: 'Other' }),
+  ]) }));
+  await page.goto('/#/recap');
+  await expect(page.getByText('Final score changed')).toHaveCount(1);
+  await expect(page.getByText(/First seen · 111.00/)).toBeVisible();
+  await page.getByText('6 observations · 1 live gap').first().click();
+  await expect(page.getByText(/Latest gap/).first()).toBeVisible();
+  await expect(page.getByText(/Scheduled fetch/).first().locator('time')).toHaveAttribute('datetime', last);
+});

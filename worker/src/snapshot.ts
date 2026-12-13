@@ -10,7 +10,8 @@
 // Freshness and retention are separate: freshUntil is fetchedAt + the
 // kickoff-capped TTL at fetch time; last-good is kept until replaced.
 import { AdapterError } from './adapters/errors';
-import type { FetchError, LeagueCard, LeagueConfig, Matchup, NflState } from './adapters/types';
+import { observe } from './coverage';
+import type { Coverage, FetchError, LeagueCard, LeagueConfig, Matchup, NflState } from './adapters/types';
 import { freshnessTtlSeconds } from './nflState';
 import { appendFeed, diffSnapshots, type FeedEvent } from './feed';
 import { updateRecap, type MatchupRecap } from './recap';
@@ -32,6 +33,7 @@ export interface LastGood {
   fetchedAt: number;
   freshUntil: number;
   nflWeek?: number;
+  coverage?: Coverage;
 }
 
 export interface RetryState {
@@ -49,6 +51,7 @@ export interface CardRequest {
   league: LeagueConfig;
   week?: number;
   simulate?: Simulate;
+  scheduled?: boolean;
 }
 
 export interface NflSummary {
@@ -199,6 +202,7 @@ export class SnapshotService {
         ...(nfl && !nfl.stale && nfl.season === req.league.season ? { nflWeek: nfl.week } : {}),
       };
       if (!req.week && matchup.opponent) {
+        last.coverage = observe(prev?.matchup, prev?.coverage, matchup, last.lastSuccessAt, req.scheduled);
         const recapKey = `recap:${this.key(req.league.season, matchup.scoringPeriodId)}`;
         const stored = await this.loadRecap(recapKey);
         const recap = updateRecap(prev?.matchup, matchup, stored, last.lastSuccessAt);
@@ -211,18 +215,20 @@ export class SnapshotService {
       // week refreshes can include corrections, never new live observations.
       const oldFeed = await this.loadFeed(key);
       const prior = prev?.matchup;
-      if (!req.week && prior?.opponent && prior.scoringPeriodId !== matchup.scoringPeriodId && oldFeed.length) {
+      if (!req.week && prior?.opponent && prior.scoringPeriodId !== matchup.scoringPeriodId && (oldFeed.length || prev?.coverage)) {
         const archiveKey = this.key(req.league.season, prior.scoringPeriodId);
-        const archive = { me: prior.me.teamId, opponent: prior.opponent.teamId, feed: oldFeed };
+        const archive = { me: prior.me.teamId, opponent: prior.opponent.teamId, feed: oldFeed, coverage: prev?.coverage };
         await this.deps.store.put(`archive:${archiveKey}`, archive);
       }
       await this.deps.store.put(`last:${key}`, last);
       this.last.set(key, last);
       const events = req.week ? [] : diffSnapshots(prev?.matchup, matchup, { league: req.league, at: done, sinceMs: prev ? done - prev.fetchedAt : 0 });
       // The 'current' key spans weeks: at rollover, drop last week's plays even though no new events exist yet.
-      const periodChanged = oldFeed.length > 0 && oldFeed.some((e) => e.scoringPeriodId !== matchup.scoringPeriodId);
+      const periodChanged = oldFeed.length > 0 && (prior?.me.teamId !== matchup.me.teamId ||
+        prior?.opponent?.teamId !== matchup.opponent?.teamId ||
+        oldFeed.some(e => e.scoringPeriodId !== matchup.scoringPeriodId));
       if (events.length || periodChanged) {
-        const feed = appendFeed(periodChanged ? oldFeed.filter((e) => e.scoringPeriodId === matchup.scoringPeriodId) : oldFeed, events);
+        const feed = appendFeed(periodChanged ? [] : oldFeed, events);
         this.feeds.set(key, feed);
         await this.deps.store.put(`feed:${key}`, feed);
       }
@@ -279,11 +285,15 @@ export class SnapshotService {
     };
     const matchup = card.matchup;
     if (req.week) {
-      const saved = await this.deps.store.get<{ me: string; opponent: string; feed: FeedEvent[] }>(
+      const saved = await this.deps.store.get<{ me: string; opponent: string; feed: FeedEvent[]; coverage?: Coverage }>(
         `archive:${this.key(req.league.season, req.week)}`,
       );
-      feed = saved && matchup?.opponent && saved.me === matchup.me.teamId && saved.opponent === matchup.opponent.teamId
-        ? saved.feed : [];
+      if (saved && matchup?.opponent && saved.me === matchup.me.teamId && saved.opponent === matchup.opponent.teamId) {
+        feed = saved.feed;
+        card.coverage = saved.coverage;
+      } else feed = [];
+    } else if (last?.coverage) {
+      card.coverage = last.coverage;
     }
     const recapWeek = req.week ?? matchup?.scoringPeriodId;
     const recap = recapWeek && (!matchup || matchup.opponent)

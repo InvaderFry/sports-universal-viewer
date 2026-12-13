@@ -1,3 +1,4 @@
+import { ObservationHistory } from '../components/ObservationHistory';
 import { ScoreCheck } from '../components/ScoreCheck';
 import { Report } from './Report';
 import { MarginHistory } from '../components/MarginHistory';
@@ -45,7 +46,7 @@ export function Recap({ cards, recaps, week, currentWeek }: {
     <>
       <h1 className="view-title">Game-day recap</h1>
       {currentWeek && <Report cards={cards} recaps={recaps} week={currentWeek} />}
-      <p className="muted">Lead changes and swings are recorded when the live dashboard refreshes.</p>
+      <p className="muted">Lead changes and swings reflect observed scores. Changes between refreshes may be missed.</p>
       {matchups.length === 0 && <p className="muted">No matchup recaps available for this week.</p>}
       <div className="grid">
         {matchups.map(({ card, matchup, recap }) => {
@@ -73,6 +74,7 @@ export function Recap({ cards, recaps, week, currentWeek }: {
               <div className={`margin ${margin > 0 ? 'up' : margin < 0 ? 'down' : ''}`}>{resultText(margin, finalMargin !== undefined)}</div>
               <p className="muted">{marginLabel}</p>
               {matchup && <ScoreCheck matchup={matchup} />}
+              <ObservationHistory card={card} />
               {recap?.recentChanges && <MarginHistory key={recap.week} changes={recap.recentChanges} />}
               <div className="game-day-columns">
                 <ChangeList heading={`Lead changes (${recap?.leadChangeCount ?? 0})`} changes={recap?.leadChanges ?? []} lead />

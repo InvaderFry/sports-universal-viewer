@@ -262,6 +262,8 @@ it('reconstructs bounded replay feeds and recaps identically on rewind and big-p
   const before = view();
   expect(seek('next').status).toBe(200);
   const after = view();
+  expect(after.coverage[league.leagueId].count).toBe(2);
+  expect(before.coverage[league.leagueId].count).toBe(1);
   expect(after.feed[0].delta).toBe(6);
   expect(after.recaps['1'].leadChangeCount).toBe(1);
   seek('start');

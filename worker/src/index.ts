@@ -8,7 +8,7 @@ import type { Dashboard, LeagueConfig } from './adapters/types';
 import { AuthError, getCurrentUser } from './auth';
 import { buildCtx, ConfigError, type Ctx } from './config';
 import type { Env } from './env';
-import { computeNextPollAt, type CardResult, type Simulate } from './snapshot';
+import { computeNextPollAt, type CardRequest, type CardResult, type Simulate } from './snapshot';
 import { buildRooting } from './rooting';
 import type { FeedEvent } from './feed';
 import type { MatchupRecap } from './recap';
@@ -73,10 +73,10 @@ function placeholderCard(league: LeagueConfig, error: 'timeout' | 'upstream'): C
  * its last-good data (via peek) or matchup: null, so every configured league
  * always gets a card (plan §3.3).
  */
-export async function leagueCard(env: Env, ctx: Ctx, league: LeagueConfig, week: number | undefined, simulate?: Simulate): Promise<CardResult> {
+export async function leagueCard(env: Env, ctx: Ctx, league: LeagueConfig, options: Omit<CardRequest, 'league'>): Promise<CardResult> {
   const creds = ctx.credsFor('espn');
   const stub = leagueStub(env, ctx, league);
-  const req = { league, ...(week ? { week } : {}), ...(simulate ? { simulate } : {}) };
+  const req = { league, ...options };
   try {
     const r = await withTimeout(stub.getCard({ ...req, creds, timeoutMs: upstreamTimeoutMs(env) }), leagueCallTimeoutMs(env));
     return r as unknown as CardResult;
@@ -129,7 +129,7 @@ app.get('/api/dashboard', async (c) => {
   const leagues = previous ? ctx.leagues.map(l => ({ ...l, season: l.season - 1, myTeamId: '' })) : ctx.leagues;
   const sim = parseSimulate(c.req.query('simulate'));
   const [results, playback] = await Promise.all([
-    Promise.all(leagues.map((l) => leagueCard(c.env, ctx, l, week, sim.get(l.leagueId)))),
+    Promise.all(leagues.map((l) => leagueCard(c.env, ctx, l, { week, simulate: sim.get(l.leagueId) }))),
     replayStatus(upstreamFor(c.env)),
   ]);
   const now = Date.now();
@@ -143,13 +143,14 @@ app.get('/api/dashboard', async (c) => {
     generatedAt: new Date(now).toISOString(),
     nextPollAt: nextPollAt(c.env, results, now),
     globalError: results.some((r) => r.card.error === 'auth') ? 'auth' : null,
-    leagues: results.map((r) => r.card),
+    leagues: results.map(({ card }) => !week && history
+      ? { ...card, coverage: history.coverage?.[card.leagueId] } : card),
     // Per-player point changes from every league, newest first (grouped into plays client-side).
     feed: results.flatMap((r) => week ? r.feed.filter((event) => event.scoringPeriodId === week) : r.feed)
       .sort((a, b) => b.at.localeCompare(a.at)),
     recaps: Object.fromEntries(results.flatMap((r) => r.recap && (!week || r.recap.week === week) ? [[r.card.leagueId, r.recap]] : [])),
     timings: Object.fromEntries(results.map((r) => [r.card.leagueId, { refreshed: r.refreshed, ...((r as any).timings ?? {}) }])),
-    ...(!week && history ? history : {}),
+    ...(!week && history ? { feed: history.feed, recaps: history.recaps } : {}),
     ...(playback ? { replay: playback } : {}),
   };
   if (week && c.req.query('scoresOnly') === '1') {
@@ -162,7 +163,7 @@ app.get('/api/dashboard', async (c) => {
 app.get('/api/rooting', async (c) => {
   const ctx = c.get('ctx');
   const week = weekParam(c.req.query('week'));
-  const results = await Promise.all(ctx.leagues.map((l) => leagueCard(c.env, ctx, l, week)));
+  const results = await Promise.all(ctx.leagues.map((l) => leagueCard(c.env, ctx, l, { week })));
   const now = Date.now();
   return c.json({
     generatedAt: new Date(now).toISOString(),
@@ -176,7 +177,7 @@ app.get('/api/matchup/:provider/:leagueId', async (c) => {
   const { provider, leagueId } = c.req.param();
   const league = ctx.leagues.find((l) => l.provider === provider && l.leagueId === leagueId);
   if (!league) return c.json({ error: 'not_found', detail: 'league not configured' }, 404);
-  const r = await leagueCard(c.env, ctx, league, weekParam(c.req.query('week')));
+  const r = await leagueCard(c.env, ctx, league, { week: weekParam(c.req.query('week')) });
   const now = Date.now();
   return c.json({ card: r.card, nextPollAt: nextPollAt(c.env, [r], now), generatedAt: new Date(now).toISOString() });
 });

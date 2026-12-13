@@ -102,12 +102,21 @@ export const MatchupSchema = z.object({
 });
 export type Matchup = z.infer<typeof MatchupSchema>;
 
+const CoverageSchema = z.object({
+  first: z.string(), last: z.string(), count: z.number().int(), scheduled: z.string().optional(),
+  gaps: z.number().int(),
+  latestGap: z.object({ from: z.string(), to: z.string() }).optional(),
+  firstFinal: z.object({ me: z.number(), opponent: z.number(), at: z.string() }).optional(),
+});
+export type Coverage = z.infer<typeof CoverageSchema>;
+
 export const LeagueCardSchema = z.object({
   provider: ProviderSchema,
   leagueId: z.string(),
   leagueName: z.string(),
   scoringLabel: z.string().optional(),
   matchup: MatchupSchema.nullable(),
+  coverage: CoverageSchema.optional(),
   lastSuccessAt: z.string().nullable(),
   stale: z.boolean(),
   error: FetchErrorSchema,

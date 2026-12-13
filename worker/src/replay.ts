@@ -48,7 +48,7 @@ export function settingsKey(season: number, up: Pick<Upstream, 'replayUrl' | 're
 
 /** The replay clock for the app's banner; undefined if the replay server doesn't answer. */
 type ReplayData = NonNullable<Dashboard['replay']> & {
-  history?: { feed: import('./feed').FeedEvent[]; recaps: Record<string, import('./recap').MatchupRecap> };
+  history?: { coverage?: Record<string, import('./adapters/types').Coverage>; feed: import('./feed').FeedEvent[]; recaps: Record<string, import('./recap').MatchupRecap> };
 };
 export async function replayStatus(up: Upstream): Promise<ReplayData | undefined> {
   if (!up.replayUrl) return undefined;
