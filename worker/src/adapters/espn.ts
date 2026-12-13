@@ -458,6 +458,7 @@ export function makeEspnAdapter(
         opts.timings.settings = { upstreamMs: 0, bytes: 0, cached: true };
       }
       const summary = summarizeLeagueSettings(raw);
+      if (summary.season !== league.season) throw new AdapterError('parse', 'ESPN returned another season');
       const scoringPeriodId = week ?? summary.currentScoringPeriod;
       const mp = matchupPeriodFor(summary, scoringPeriodId);
       const myTeamId = resolveMyTeamId(summary, league.myTeamId, opts.swid);

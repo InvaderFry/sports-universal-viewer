@@ -540,3 +540,20 @@ test('persists section order, importance, density and the shared close threshold
   await page.getByText('Restore dashboard defaults').click();
   await expect(page.locator('.week-summary')).toContainText('Within 5 live0');
 });
+
+test('compares matching league-weeks only and flags a partial prior season', async ({ page }) => {
+  await page.route('**/api/dashboard*', route => {
+    const params = new URL(route.request().url()).searchParams;
+    const week = Number(params.get('week')) || 2;
+    const prior = params.get('season') === 'previous';
+    const m: Matchup = { ...live, scoringPeriodId: week, matchupWeeks: [week], status: 'final',
+      me: { ...live.me, pointsThisWeek: prior ? 70 : 90 } };
+    return route.fulfill({ json: dashboard(week, [card(m, { stale: prior && week === 1 })]) });
+  });
+  await page.goto('/#/season');
+  await page.getByLabel('Compare previous season').check();
+  await expect(page.getByRole('alert')).toContainText('prior W1');
+  await expect(page.getByText(/1 matching league-weeks/)).toBeVisible();
+  await expect(page.locator('article').filter({ hasText: 'This season' })).toContainText('90.00 /');
+  await expect(page.locator('article').filter({ hasText: 'Previous season' })).toContainText('70.00 /');
+});

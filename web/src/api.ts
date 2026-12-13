@@ -22,8 +22,9 @@ export class LoginRequired extends Error {
  * session (a 302 to the login page) into an opaque redirect we can detect,
  * instead of a CORS error.
  */
-export async function fetchDashboard(opts: { simulate?: string; week?: number; signal?: AbortSignal; scoresOnly?: boolean } = {}): Promise<DashboardData> {
+export async function fetchDashboard(opts: { simulate?: string; week?: number; signal?: AbortSignal; scoresOnly?: boolean; previous?: boolean } = {}): Promise<DashboardData> {
   const q = new URLSearchParams();
+  if (opts.previous) q.set('season', 'previous');
   if (opts.simulate) q.set('simulate', opts.simulate);
   if (opts.week) q.set('week', String(opts.week));
   const qs = q.toString();

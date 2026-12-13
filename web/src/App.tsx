@@ -209,7 +209,7 @@ export function App() {
             ))}
           </div>
         ) : view === 'season' && shownWeek ? (
-          <Season cards={cards} week={shownWeek} simulate={SIMULATE} close={prefs.value.close} open={w => {
+          <Season replay={Boolean(q.data?.replay)} cards={cards} week={shownWeek} simulate={SIMULATE} close={prefs.value.close} open={w => {
             setWeek(w === currentWeek ? undefined : w);
             window.location.hash = '#/recap';
           }} />

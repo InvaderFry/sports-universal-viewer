@@ -120,9 +120,16 @@ function dashboardWeek(results: CardResult[], week?: number): number {
 app.get('/api/dashboard', async (c) => {
   const ctx = c.get('ctx');
   const week = weekParam(c.req.query('week'));
+  const previous = c.req.query('season') === 'previous';
+  if (previous && (!week || week > 18 || upstreamFor(c.env).replayUrl)) {
+    return c.json({ error: 'Previous season requires an explicit regular-season week outside replay' }, 400);
+  }
+  // Limit history to configured leagues. ESPN team IDs can change owners,
+  // so resolve membership from the previous season's owner data.
+  const leagues = previous ? ctx.leagues.map(l => ({ ...l, season: l.season - 1, myTeamId: '' })) : ctx.leagues;
   const sim = parseSimulate(c.req.query('simulate'));
   const [results, playback] = await Promise.all([
-    Promise.all(ctx.leagues.map((l) => leagueCard(c.env, ctx, l, week, sim.get(l.leagueId)))),
+    Promise.all(leagues.map((l) => leagueCard(c.env, ctx, l, week, sim.get(l.leagueId)))),
     replayStatus(upstreamFor(c.env)),
   ]);
   const now = Date.now();

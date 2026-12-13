@@ -21,55 +21,75 @@ function Totals({ name, rows, close, combined }: { name: string; rows: Result[];
   </article>;
 }
 
-export function Season({ cards, week, open, close, simulate }: {
+class StopHistory extends Error {}
+
+export function Season({ cards, week, open, close, simulate, replay }: {
+  replay: boolean;
   cards: LeagueCard[]; week: number; open: (w: number) => void; close: number; simulate?: string;
 }) {
   const client = useQueryClient();
   const [league, select] = useState('');
+  const [compare, setCompare] = useState(false);
   const [progress, setProgress] = useState(0);
   const ids = cards.map(c => c.leagueId);
   const history = useQuery({
-    queryKey: ['season', simulate, ids, week],
+    queryKey: ['season', simulate, ids, week, compare],
     staleTime: 300_000, retry: false, refetchOnWindowFocus: false,
     queryFn: async ({ signal }) => {
       const results: Result[] = [];
-      const failed: number[] = [];
+      const prior: Result[] = [];
+      const failed: string[] = [];
       setProgress(0);
       // One dashboard request at a time, only while this view is open.
-      for (let w = week - 1; w >= 1; w--) {
+      async function load(w: number, previous: boolean) {
         signal.throwIfAborted();
         try {
-          const rows = await client.fetchQuery({
-            queryKey: ['completed', simulate, ids, w], staleTime: 300_000, retry: false,
+          const batch = await client.fetchQuery({
+            queryKey: ['completed', simulate, ids, w, previous], staleTime: 300_000, retry: false,
             queryFn: async () => {
-              const d = await fetchDashboard({ week: w, scoresOnly: true, simulate, signal });
-              if (d.globalError === 'auth' || d.leagues.some(c => c.error === 'auth')) throw new Error('ESPN login expired');
-              if (d.leagues.some(c => c.error === 'rate_limited')) throw new Error('ESPN request limit reached');
-              return completed(d.leagues, w);
+              const d = await fetchDashboard({ week: w, scoresOnly: true, simulate, signal, previous });
+              if (d.globalError === 'auth' || d.leagues.some(c => c.error === 'auth')) throw new StopHistory('ESPN login expired');
+              if (d.leagues.some(c => c.error === 'rate_limited')) throw new StopHistory('ESPN request limit reached');
+              const rows = completed(d.leagues, w);
+              const partial = ids.some(id => {
+                const card = d.leagues.find(c => c.leagueId === id);
+                return !card?.matchup || card.stale || !!card.error || (!!card.matchup.opponent && !rows.some(r => r.id === id));
+              });
+              return { rows, partial };
             },
           });
-          results.push(...rows);
+          (previous ? prior : results).push(...batch.rows);
+          if (batch.partial) {
+            client.removeQueries({ queryKey: ['completed', simulate, ids, w, previous], exact: true });
+            failed.push(previous ? 'prior W' + w : 'W' + w);
+          }
         } catch (err) {
           if (signal.aborted || err instanceof LoginRequired || err instanceof SetupNeeded ||
-              (err instanceof Error && err.message.startsWith('ESPN'))) throw err;
-          failed.push(w);
+              err instanceof StopHistory) throw err;
+          failed.push(previous ? 'prior W' + w : 'W' + w);
         }
-        setProgress(week - w);
+        setProgress(n => n + 1);
       }
-      return { results, failed };
+      for (let w = week - 1; w >= 1; w--) await load(w, false);
+      if (compare && !replay) {
+        for (let w = Math.min(week, 18); w >= 1; w--) await load(w, true);
+      }
+      return { results, failed, prior };
     },
   });
   const rows = [...(history.data?.results ?? []), ...completed(cards, week)];
   const selected = rows.filter(r => !league || r.id === league);
   const weeks = Array.from({ length: week }, (_, i) => week - i);
+  const matched = (history.data?.prior ?? []).filter(p => selected.some(r => r.week === p.week && r.id === p.id));
+  const peers = selected.filter(r => matched.some(p => p.week === r.week && p.id === r.id));
   const maximum = Math.max(1, ...selected.flatMap(r => [r.scored, r.allowed]));
   return <section className="insights">
     <h1 className="view-title">Season through week {week}</h1>
     <p className="muted">Fresh, completed scoring weeks only. Playoff rounds count once in the record. Byes and incomplete data are omitted. Gaps break streaks.</p>
-    {history.isFetching && <p role="status">Loading earlier weeks · {progress} / {week - 1}</p>}
+    {history.isFetching && <p role="status">Loading history · {progress} / {week - 1 + (compare ? Math.min(week, 18) : 0)}</p>}
     {history.error instanceof LoginRequired ? <button className="btn" onClick={relogin}>Log in again</button>
       : history.error ? <p role="alert">Incomplete history · {history.error.message} <button className="btn" onClick={() => history.refetch()}>Retry</button></p>
-      : !!history.data?.failed.length && <p role="alert">Unavailable weeks · {history.data.failed.join(', ')} <button className="btn" onClick={() => history.refetch()}>Retry</button></p>}
+      : !!history.data?.failed.length && <p role="alert">Missing or partial scores · {history.data.failed.join(', ')} <button className="btn" onClick={() => history.refetch()}>Retry</button></p>}
     <div className="grid">
       <Totals rows={rows} name="All leagues" close={close} combined />
       {cards.map(c => <Totals key={c.leagueId} name={c.leagueName} rows={rows.filter(r => r.id === c.leagueId)} close={close} />)}
@@ -79,6 +99,14 @@ export function Season({ cards, week, open, close, simulate }: {
       <option value="">All leagues</option>
       {cards.map(c => <option key={c.leagueId} value={c.leagueId}>{c.leagueName}</option>)}
     </select></label>
+    {!replay && <p><label><input type="checkbox" checked={compare} onChange={e => setCompare(e.target.checked)} /> Compare previous season</label></p>}
+    {compare && !replay && history.data && <section>
+      <p className="muted">{matched.length} matching league-weeks · Only weeks with scores in both seasons count. League rules and opponents may differ.</p>
+      <div className="grid">
+        <Totals rows={peers} name="This season" close={close} combined />
+        <Totals rows={matched} name="Previous season" close={close} combined />
+      </div>
+    </section>}
     <div className="history-grid">
       <article className="game-day-card">
         <h2>Weekly scores</h2>

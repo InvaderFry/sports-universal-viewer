@@ -272,7 +272,7 @@ it('reconstructs bounded replay feeds and recaps identically on rewind and big-p
 
 it('applies league weights only to combined importance and uses the selected close threshold', async () => {
   const { importance } = await import('../../web/src/importance');
-  const a = card(matchup(12), { estimate: { gain: 0.1, loss: -0.1, win: 0.5 } });
+  const a = { ...card(matchup(12)), estimate: { gain: 0.1, loss: -0.1, win: 0.5 } };
   const players = buildRooting([a]).players;
   const impact = importance([a], players, { '1': 3 }).get(players[0])!;
   expect(impact.total).toBeCloseTo(0.3);
@@ -286,4 +286,21 @@ it('tracks the analytic one-event probability for a tied matchup with a single a
   const m = structuredClone(matchup(0));
   m.me.starters[0].projected = 3.6;
   expect(Math.abs(forecast(card(m))!.win - (1 - Math.exp(-1)))).toBeLessThan(0.03);
+});
+
+it('limits previous-season history to regular weeks and resolves ownership afresh', async () => {
+  const requests: LeagueConfig[] = [];
+  const namespace = {
+    idFromName: (name: string) => name,
+    get: () => ({ getCard: async (req: { league: LeagueConfig }) => {
+      requests.push(req.league);
+      return { card: card(matchup(0)), feed: [] };
+    } }),
+  } as unknown as Env['LEAGUE'];
+  const env = { ENV: 'dev', LEAGUES_JSON: JSON.stringify([league]), ESPN_S2: 'fixture', ESPN_SWID: '{fixture}', LEAGUE: namespace };
+  const query = (suffix: string) => app.request('http://localhost/api/dashboard?season=previous' + suffix, {}, env);
+  expect((await query('')).status).toBe(400);
+  expect((await query('&week=19')).status).toBe(400);
+  expect((await query('&week=12')).status).toBe(200);
+  expect(requests).toEqual([{ ...league, season: 2025, myTeamId: '' }]);
 });
