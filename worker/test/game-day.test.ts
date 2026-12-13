@@ -232,3 +232,14 @@ it('alerts once when a second identical starter slot becomes empty', () => {
   b.me.starters = [empty, empty];
   expect(changes(card(a), card(b), 12, new Set(['lineup']))).toEqual(['WR is empty']);
 });
+
+it('uses the same live defense adjustment for lead targets, rooting and forecasts', () => {
+  const m = matchup(-4);
+  const defense = { ...player, player: { ...player.player!, position: 'DST' }, projected: 6, points: 10 };
+  m.opponent!.starters = [defense];
+  m.me.starters = [];
+  const c = card(m);
+  expect(winScenarios([c])[0]).toMatchObject({ theirEstimate: -2, target: 2.01 });
+  expect(buildRooting([c]).players[0].netRemaining).toBe(2);
+  expect(forecast(c)!.win).toBeGreaterThan(0);
+});

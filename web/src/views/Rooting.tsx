@@ -95,7 +95,7 @@ function Row({ p, showWeek, impact }: {
           <span key={`${i.leagueId}:${i.side}`} className={`impact ${i.side === 'me' ? 'impact-me' : 'impact-opp'}`} title={`${i.side === 'me' ? 'Starts for you' : 'Starts against you'} (${i.slot}). You're ${i.margin >= 0 ? 'up' : 'down'} ${one(i.margin)} in this matchup.`}>
             <b>{signed(i.signed)}</b> {i.side === 'me' ? 'for you' : 'against you'} in {i.leagueName}
             {i.scoringLabel && <span className="muted"> · {i.scoringLabel}</span>}
-            {impact && <span> · {impact.effects.has(i.leagueId) ? signed(100 * impact.effects.get(i.leagueId)!) + ' pp' : 'no estimate'}</span>}
+            {impact && <span> · {impact.effects.has(i) ? signed(100 * impact.effects.get(i)!) + ' pp' : 'no estimate'}</span>}
             {i.stale && <span className="fresh-warn"> · stale</span>}
           </span>
         ))}
@@ -159,7 +159,7 @@ export function RootingView({ cards, week, currentWeek }: { cards: LeagueCard[];
       </div>
       {impacts && <p className="muted rt-summary">
         If a player scores 6 extra fantasy points in each league, how much do your win chances change?
-        Each league shows percentage points (pp). Players are ranked by the size of the combined change in expected wins.
+        Each league shows percentage points (pp). A player starting on both sides of the same matchup cancels out. Players are ranked by the size of the combined change in expected wins.
         These estimates are experimental. Players without estimates appear last.
       </p>}
       {shown.length === 0 ? (

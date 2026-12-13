@@ -454,3 +454,20 @@ test('alerts retain the last fresh baseline and history through errors and stale
   await expect(alerts).toHaveCount(2);
   await expect(alerts.first()).toContainText('Opponent took the lead by 2.00');
 });
+
+test('a shared starter cancels out within one matchup without hiding other league effects', async ({ page }) => {
+  const slot = live.me.starters.find(s => s.game?.state === 'in')!;
+  const starter = { ...slot, projected: 12, game: { ...slot.game!, state: 'pre' as const } };
+  const m = { ...live, margin: -10, me: { ...live.me, starters: [starter] },
+    opponent: { ...live.opponent!, starters: [starter] } };
+  await page.route('**/api/dashboard', route => route.fulfill({ json: dashboard(12, [
+    card(m), card({ ...m, opponent: { ...m.opponent, starters: [] } }, { leagueId: '2', leagueName: 'Office' }),
+  ]) }));
+  await page.goto('/');
+  await page.getByRole('link', { name: 'Rooting' }).click();
+  await page.getByLabel('Sort players').selectOption('importance');
+  await expect(page.locator('.rt-recommend')).toContainText('Root for');
+  await expect(page.locator('.rt-recommend')).not.toContainText('partial');
+  await expect(page.locator('.impact').filter({ hasText: 'Home League' })).toContainText(['0.0 pp', '0.0 pp']);
+  await expect(page.locator('.impact').filter({ hasText: 'Office' })).toContainText(/\+\d+\.\d pp/);
+});

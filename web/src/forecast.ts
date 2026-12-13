@@ -20,10 +20,7 @@ function simulate(card: LeagueCard) {
       if (!slot.game || slot.game.state === 'post') continue;
       if (slot.game.state === "pre" && unavailable(slot.player.injuryStatus)) continue;
       if (slot.projected === undefined) return;
-      // Live defenses already receive provisional points for points allowed.
-      const mean = slot.player.position === 'DST' && slot.game.state === 'in'
-        ? remainingProjection({ ...slot, projected: slot.projected - slot.points })
-        : remainingProjection(slot);
+      const mean = remainingProjection(slot);
       if (!mean) continue;
       active = true;
       const size = Math.max(burst[slot.player.position] ?? 2.5, Math.abs(mean) / 30);

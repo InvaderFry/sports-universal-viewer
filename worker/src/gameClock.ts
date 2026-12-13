@@ -18,15 +18,17 @@ export function fractionRemaining(period?: number, clock?: string): number {
 }
 
 /** Projected points still to come for one player slot (0 once his game is over). */
-export function remainingProjection(s: Pick<PlayerSlot, 'projected' | 'game' | 'player'>): number {
+export function remainingProjection(s: Pick<PlayerSlot, 'projected' | 'game' | 'player' | 'points'>): number {
   if (!s.player || !s.game) return 0;
-  return remainingFor(s.projected, s.game);
+  return remainingFor(s.projected, s.game, s.player.position, s.points);
 }
 
 /** A projection scaled by how much of the game is left. */
-export function remainingFor(projected: number | undefined, game: NonNullable<PlayerSlot['game']>): number {
-  const proj = projected ?? 0;
+export function remainingFor(projected: number | undefined, game: NonNullable<PlayerSlot['game']>, position: string, points: number): number {
+  if (projected === undefined) return 0;
   if (game.state === 'post') return 0;
-  if (game.state === 'pre') return proj;
+  if (game.state === 'pre') return projected;
+  // A live defense already has provisional points for points allowed.
+  const proj = position === 'DST' ? projected - points : projected;
   return proj * fractionRemaining(game.period, game.clock);
 }

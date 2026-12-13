@@ -123,7 +123,7 @@ describe('buildRooting edge cases', () => {
     expect(fractionRemaining(5)).toBeCloseTo(1 / 6);
     expect(fractionRemaining(6, '15:00')).toBe(0.25);
     expect(fractionRemaining(5, '0:00')).toBe(0);
-    const s = { player: m.me.starters[0].player, projected: 20 };
+    const s = { player: m.me.starters[0].player, projected: 20, points: 0 };
     expect(remainingProjection({ ...s, game: { ...m.me.starters[0].game!, state: 'pre' } })).toBe(20);
     expect(remainingProjection({ ...s, game: { ...m.me.starters[0].game!, state: 'in', period: 3, clock: '15:00' } })).toBe(10);
     expect(remainingProjection({ ...s, game: { ...m.me.starters[0].game!, state: 'post' } })).toBe(0);

@@ -7,7 +7,7 @@
 import { AdapterError } from './errors';
 import type { Adapter, LeagueConfig, Matchup, NflState, PlayerSlot, TeamSide } from './types';
 import { gamesByTeamId } from '../nflState';
-import { fractionRemaining } from '../gameClock';
+import { remainingProjection } from '../gameClock';
 import { fetchJson, type FetchJsonResult } from '../http';
 
 export const ESPN_BASE = 'https://lm-api-reads.fantasy.espn.com/apis/v3/games/ffl';
@@ -228,7 +228,7 @@ function parseSide(side: any, ctx: { week: number; matchupWeeks: number[]; summa
     else if (st === 'in') playing++;
     else done++;
     const proj = s.projected ?? 0;
-    projThisWeek += st === 'post' ? s.points : st === 'pre' ? proj : s.points + proj * fractionRemaining(s.game?.period, s.game?.clock);
+    projThisWeek += st === 'post' ? s.points : st === 'pre' ? proj : s.points + remainingProjection(s);
   }
 
   // VERIFY: appliedStatTotal on rosterForCurrentScoringPeriod = this week's live total.

@@ -243,7 +243,7 @@ function resolveGames(players: RootingPlayer[]): void {
       // Every league's remaining impact follows the one resolved clock: each
       // keeps its own projection, scaled by how much of the game is left
       // (0 once final). Includes the source player's other leagues.
-      for (const i of p.impacts) i.signedRemaining = r2((i.side === 'me' ? 1 : -1) * remainingFor(i.projected, g));
+      for (const i of p.impacts) i.signedRemaining = r2((i.side === 'me' ? 1 : -1) * remainingFor(i.projected, g, p.position, i.points));
       if (p === src || !p.game) continue;
       const own = p.game;
       if (own.homeAway === g.homeAway) {
