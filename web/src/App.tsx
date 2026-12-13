@@ -48,7 +48,7 @@ export function App() {
       if (query.state.error instanceof LoginRequired || query.state.error instanceof SetupNeeded) return false;
       if (!d) return 30_000;
       // Replay mode (`pnpm dev:replay`) may run recorded time at 10× or more.
-      return Math.max(d.replay ? 2_000 : 15_000, Date.parse(d.nextPollAt) - Date.now());
+      return Math.max(d.replayMode || d.replay ? 2_000 : 15_000, Date.parse(d.nextPollAt) - Date.now());
     },
     refetchIntervalInBackground: false,
     refetchOnWindowFocus: 'always',
@@ -63,6 +63,7 @@ export function App() {
   }, [week, q.isPlaceholderData, q.data?.nflWeek]);
 
   const cards = useMemo(() => q.data?.leagues.map((card) => q.isError ? { ...card, stale: true } : card) ?? [], [q.data?.leagues, q.isError]);
+  const isReplay = Boolean(q.data?.replayMode || q.data?.replay);
   const playTime = q.data?.replay ? Date.parse(q.data.replay.virtualTime) : now;
   const feed = q.data?.feed ?? [];
   const plays = useMemo(() => groupFeed(feed), [feed]);
@@ -174,6 +175,9 @@ export function App() {
         </div>
       )}
       {SIMULATE && <div className="banner banner-warn">Test mode: simulating {SIMULATE}</div>}
+      {isReplay && !q.data?.replay && (
+        <div className="banner banner-warn" role="status">Replay · Clock unavailable. Retrying on the next refresh.</div>
+      )}
       {q.data?.replay && (
         <div className="banner banner-warn" role="status">
           Replay: week {q.data.replay.week} at {replayClock(q.data.replay.virtualTime)}
@@ -197,7 +201,7 @@ export function App() {
         <div className="banner banner-warn">Can't reach the server ({String((q.error as Error).message)}). Showing the last data, retrying.</div>
       )}
 
-      {!pastWeek && !SIMULATE && !q.isPlaceholderData && !q.data?.replay && alertWeek ? (
+      {!pastWeek && !SIMULATE && !q.isPlaceholderData && !isReplay && alertWeek ? (
         <Alerts key={alertWeek} cards={cards} week={alertWeek} />
       ) : null}
 
@@ -210,7 +214,7 @@ export function App() {
             ))}
           </div>
         ) : view === 'season' && shownWeek ? (
-          <Season replay={Boolean(q.data?.replay)} cards={cards} week={shownWeek} simulate={SIMULATE} close={prefs.value.close} open={w => {
+          <Season replay={isReplay} cards={cards} week={shownWeek} simulate={SIMULATE} close={prefs.value.close} open={w => {
             setWeek(w === currentWeek ? undefined : w);
             window.location.hash = '#/recap';
           }} />

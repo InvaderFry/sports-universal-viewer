@@ -1,6 +1,6 @@
 import { changes } from '../../web/src/alerts';
 import { forecast } from '../../web/src/forecast';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { LeagueCard, LeagueConfig, Matchup, NflState, PlayerSlot } from '../src/adapters/types';
 import type { Env } from '../src/env';
 import app from '../src/index';
@@ -319,4 +319,26 @@ it.each([true, false])('revises a completed score once and preserves the origina
   expect(revised.recentChanges).toEqual(first.recentChanges);
   expect(revised.leadChangeCount).toBe(0);
   expect(updateRecap(end(-1), end(-1), revised, nfl.fetchedAt)).toBe(revised);
+});
+
+it('keeps replay scores on a clock failure, suppresses stale history and skips season metadata calls', async () => {
+  const fetchReplay = vi.spyOn(globalThis, 'fetch').mockRejectedValue(new DOMException('timeout', 'TimeoutError'));
+  const data = card(matchup(5));
+  const namespace = {
+    idFromName: (name: string) => name,
+    get: () => ({ getCard: async () => ({ card: data, feed: [{ at: nfl.fetchedAt }], recap: { week: 12 } }) }),
+  } as unknown as Env['LEAGUE'];
+  const env = { ENV: 'dev', LEAGUES_JSON: JSON.stringify([league]), ESPN_S2: 'fixture', ESPN_SWID: '{fixture}',
+    LEAGUE: namespace, REPLAY_URL: 'http://localhost:8790' };
+  const query = (suffix: string) => app.request('http://localhost/api/dashboard' + suffix, {}, env);
+  try {
+    const response = await query('');
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ replayMode: true, leagues: [data], feed: [], recaps: {} });
+    expect(fetchReplay).toHaveBeenCalledTimes(1);
+    expect((await query('?week=11&scoresOnly=1')).status).toBe(200);
+    expect(fetchReplay).toHaveBeenCalledTimes(1);
+    await query('?week=10');
+    expect(fetchReplay.mock.calls[1][0]).toBe('http://localhost:8790/control/status');
+  } finally { fetchReplay.mockRestore(); }
 });

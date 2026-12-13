@@ -50,10 +50,11 @@ export function settingsKey(season: number, up: Pick<Upstream, 'replayUrl' | 're
 type ReplayData = NonNullable<Dashboard['replay']> & {
   history?: { coverage?: Record<string, import('./adapters/types').Coverage>; feed: import('./feed').FeedEvent[]; recaps: Record<string, import('./recap').MatchupRecap> };
 };
-export async function replayStatus(up: Upstream): Promise<ReplayData | undefined> {
+export async function replayStatus(up: Upstream, includeHistory = true): Promise<ReplayData | undefined> {
   if (!up.replayUrl) return undefined;
   try {
-    const res = await fetch(`${up.replayUrl}/control/dashboard`, { signal: AbortSignal.timeout(500) });
+    const endpoint = includeHistory ? 'dashboard' : 'status';
+    const res = await fetch(`${up.replayUrl}/control/${endpoint}`, { signal: AbortSignal.timeout(includeHistory ? 2000 : 500) });
     if (!res.ok) return undefined;
     const s = (await res.json()) as ReplayData;
     return { history: s.history, virtualTime: s.virtualTime, speed: s.speed, playing: s.playing, week: s.week, start: s.start, end: s.end };

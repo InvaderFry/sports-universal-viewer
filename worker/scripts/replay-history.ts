@@ -16,10 +16,11 @@ export class ReplayHistory {
   private series = new Map<string, Observation[]>();
   readonly jumps = new Set<number>();
 
-  record(league: LeagueConfig, at: number, matchup: Matchup, previous?: Matchup) {
+  record(league: LeagueConfig, at: number, matchup: Matchup, previous?: Matchup, afterSkip = false) {
     const series = this.series.get(league.leagueId) ?? [];
     const last = series.at(-1);
-    const events = diffSnapshots(previous, matchup, { league, at, sinceMs: last ? at - last.at : 0 });
+    // A missing frame breaks play attribution, not the observation timeline.
+    const events = afterSkip ? [] : diffSnapshots(previous, matchup, { league, at, sinceMs: last ? at - last.at : 0 });
     if (events.some(e => Math.abs(e.delta) >= BIG_PLAY_PTS)) this.jumps.add(at);
     const feed = appendFeed(last?.feed ?? [], events, FEED_PER_CARD);
     const recap = updateRecap(previous, matchup, last?.recap, new Date(at).toISOString());
@@ -54,6 +55,7 @@ export function indexRecording(state: ReplayState, leagues: LeagueConfig[], swid
     if (!week || !settings) continue;
     let previous: Matchup | undefined;
     let skipped = 0;
+    let afterSkip = false;
     try {
       const summary = summarizeLeagueSettings(json(settings));
       const myTeamId = resolveMyTeamId(summary, league.myTeamId, swid);
@@ -62,12 +64,13 @@ export function indexRecording(state: ReplayState, leagues: LeagueConfig[], swid
           const nfl = parseScoreboard(json(f.nfl), new Date(f.at));
           const m = parseEspnMatchup(json(f.live), summary, { myTeamId, scoringPeriodId: state.week, nfl, now: f.at });
           history.record({ ...league, displayName: league.displayName || m.leagueName || league.leagueId,
-            scoringLabel: league.scoringLabel ?? m.scoringLabel }, f.at, m, previous);
+            scoringLabel: league.scoringLabel ?? m.scoringLabel }, f.at, m, previous, afterSkip);
+          afterSkip = false;
           observe?.(league, m);
           previous = m;
         } catch {
           skipped++;
-          previous = undefined;
+          afterSkip = true;
         }
       }
     } catch { skipped = week.frames.length; }

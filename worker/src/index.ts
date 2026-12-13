@@ -121,7 +121,9 @@ app.get('/api/dashboard', async (c) => {
   const ctx = c.get('ctx');
   const week = weekParam(c.req.query('week'));
   const previous = c.req.query('season') === 'previous';
-  if (previous && (!week || week > 18 || upstreamFor(c.env).replayUrl)) {
+  const upstream = upstreamFor(c.env);
+  const scoresOnly = week && c.req.query('scoresOnly') === '1';
+  if (previous && (!week || week > 18 || upstream.replayUrl)) {
     return c.json({ error: 'Previous season requires an explicit regular-season week outside replay' }, 400);
   }
   // Limit history to configured leagues. ESPN team IDs can change owners,
@@ -130,11 +132,11 @@ app.get('/api/dashboard', async (c) => {
   const sim = parseSimulate(c.req.query('simulate'));
   const [results, playback] = await Promise.all([
     Promise.all(leagues.map((l) => leagueCard(c.env, ctx, l, { week, simulate: sim.get(l.leagueId) }))),
-    replayStatus(upstreamFor(c.env)),
+    scoresOnly ? undefined : replayStatus(upstream, !week),
   ]);
   const now = Date.now();
-  // A replay must never masquerade as a live dashboard and trigger alerts.
-  if (upstreamFor(c.env).replayUrl && !playback) return c.json({ error: 'Replay clock unavailable' }, 503);
+  // Never substitute poll-derived events after a rewind if the index is unavailable.
+  const useRecording = upstream.replayUrl && !week;
   const history = playback?.history;
   if (playback) delete playback.history;
   const nflWeek = dashboardWeek(results, week);
@@ -143,17 +145,18 @@ app.get('/api/dashboard', async (c) => {
     generatedAt: new Date(now).toISOString(),
     nextPollAt: nextPollAt(c.env, results, now),
     globalError: results.some((r) => r.card.error === 'auth') ? 'auth' : null,
-    leagues: results.map(({ card }) => !week && history
-      ? { ...card, coverage: history.coverage?.[card.leagueId] } : card),
+    leagues: results.map(({ card }) => useRecording
+      ? { ...card, coverage: history?.coverage?.[card.leagueId] } : card),
     // Per-player point changes from every league, newest first (grouped into plays client-side).
     feed: results.flatMap((r) => week ? r.feed.filter((event) => event.scoringPeriodId === week) : r.feed)
       .sort((a, b) => b.at.localeCompare(a.at)),
     recaps: Object.fromEntries(results.flatMap((r) => r.recap && (!week || r.recap.week === week) ? [[r.card.leagueId, r.recap]] : [])),
     timings: Object.fromEntries(results.map((r) => [r.card.leagueId, { refreshed: r.refreshed, ...((r as any).timings ?? {}) }])),
-    ...(!week && history ? { feed: history.feed, recaps: history.recaps } : {}),
+    ...(useRecording ? { feed: history?.feed ?? [], recaps: history?.recaps ?? {} } : {}),
+    ...(upstream.replayUrl ? { replayMode: true as const } : {}),
     ...(playback ? { replay: playback } : {}),
   };
-  if (week && c.req.query('scoresOnly') === '1') {
+  if (scoresOnly) {
     return c.json({ ...body, feed: [], recaps: {} });
   }
   return c.json(body);

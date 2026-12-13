@@ -586,3 +586,11 @@ test('shows recorded coverage and revised finals without mislabeling stale resul
   await expect(page.getByText(/Latest gap/).first()).toBeVisible();
   await expect(page.getByText(/Scheduled fetch/).first().locator('time')).toHaveAttribute('datetime', last);
 });
+
+test('a replay clock outage keeps scores visible without enabling live alerts', async ({ page }) => {
+  await page.route('**/api/dashboard', route => route.fulfill({ json: { ...dashboard(12, [card(live)]), replayMode: true } }));
+  await page.goto('/');
+  await expect(page.getByText(/Replay · Clock unavailable/)).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Home League matchup details' })).toBeVisible();
+  await expect(page.getByText(/Game-day alerts/)).toHaveCount(0);
+});

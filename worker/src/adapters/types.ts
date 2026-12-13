@@ -131,6 +131,8 @@ export const DashboardSchema = z.object({
   nextPollAt: z.string(),
   globalError: z.literal('auth').nullable().optional(),
   leagues: z.array(LeagueCardSchema),
+  /** Remains true if the local replay clock is temporarily unavailable. */
+  replayMode: z.literal(true).optional(),
   /** Present only in local replay mode (`pnpm dev:replay`): the recording's clock. */
   replay: z.object({
     virtualTime: z.string(),
