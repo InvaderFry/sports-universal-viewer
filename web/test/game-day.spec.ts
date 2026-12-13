@@ -399,3 +399,21 @@ test('TV mode enlarges scores with a fallback when fullscreen is unavailable', a
   await expect(button).toHaveAttribute('aria-pressed', 'false');
   expect(await size()).toBe(normal);
 });
+
+test('exposure separates bench and starting shares, conflicts and stale leagues', async ({ page }) => {
+  const qb = live.me.starters.find(s => s.player?.name === 'Me QB')!;
+  const bench = { ...live, me: { ...live.me, starters: [], bench: [qb] }, opponent: { ...live.opponent!, starters: [qb] } };
+  await page.route('**/api/dashboard', route => route.fulfill({ json: dashboard(12, [
+    card(live), card(bench, { leagueId: '2', leagueName: 'Office' }), card(live, { leagueId: '3', stale: true }),
+  ]) }));
+  await page.goto('/');
+  await page.getByRole('link', { name: 'Rooting' }).click();
+  await page.getByText('Player exposure · week 12').click();
+  await page.getByLabel('Rank exposure').selectOption('conflict');
+  const row = page.locator('.exposure details');
+  await expect(row).toHaveCount(1);
+  await expect(row).toContainText('100% rostered · 1 starting · 1 against');
+  await row.locator('summary').click();
+  await expect(row.getByText('On your bench · Office')).toBeVisible();
+  await expect(row.getByText('Starting for you · Home League')).toBeVisible();
+});

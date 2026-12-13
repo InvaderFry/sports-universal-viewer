@@ -29,6 +29,9 @@ web/
 
 ## Game-day features
 
+- **TV** requests fullscreen and enlarges scores on wide displays. Use **Exit TV** or Escape to return. If the browser blocks fullscreen, the larger layout still works in the current window.
+- **Player exposure** in Rooting shows which players you roster, start and face across leagues. Expand a player to see the league names. The rostered percentage includes bench players and uses only fresh leagues for the selected week.
+
 - **Matchups** shows weekly records, live matchups within five points, and a game to watch. Expand the pick to see who plays for each side. Open a matchup and choose **Pin league** to move it ahead of other leagues on this device. The selected sort applies within each group.
 - **Check lineup** flags empty starter entries supplied by ESPN, missing scheduled games and pregame injury concerns. These warnings appear on refresh and link to the affected matchup. ESPN may omit empty slots entirely.
 - **To Win** separates remaining production by side. Open **What if?** to edit the remaining points per player for that matchup. Edits reset when you leave the view. Unedited estimates and scores continue updating.

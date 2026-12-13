@@ -1,3 +1,4 @@
+import { ExposurePanel } from '../components/ExposurePanel';
 import { importance, type WinImpact } from '../importance';
 import { useMemo, useState } from 'react';
 import type { LeagueCard } from '../types';
@@ -135,6 +136,7 @@ export function RootingView({ cards, week, currentWeek }: { cards: LeagueCard[];
         {rooting.staleLeagues.length > 0 && <span className="fresh-warn"> Stale scores: {rooting.staleLeagues.join(', ')}.</span>}
         {delayed.length > 0 && <span className="fresh-warn"> NFL game status delayed: {delayed.map((c) => c.leagueName).join(', ')}.</span>}
       </div>
+      {currentWeek ? <ExposurePanel cards={cards} week={currentWeek} /> : null}
       <div className="rt-controls">
         <div className="seg" role="tablist" aria-label="Filter players">
           {filters.map(([k, label]) => (
