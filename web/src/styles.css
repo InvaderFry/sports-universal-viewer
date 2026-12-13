@@ -342,3 +342,6 @@ select, .btn {
 .chance-track span { display: block; height: 100%; background: var(--accent); }
 .rt-search { min-width: 0; max-width: 100%; flex: 1 1 235px; font-size: 16px; padding: 8px; background: var(--surface); color: var(--text); border: 1px solid var(--line); border-radius: 8px; }
 .rt-recommend { margin-top: 8px; font-size: 13px; }
+.margin-history { margin: 12px 0; font-size: 13px; font-variant-numeric: tabular-nums; }
+.margin-history figcaption { font-weight: 600; }
+.margin-history svg, .margin-history input { display: block; width: 100%; margin: 6px 0; accent-color: var(--accent); }

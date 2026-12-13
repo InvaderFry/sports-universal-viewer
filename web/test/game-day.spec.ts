@@ -57,6 +57,8 @@ test('keeps each league’s week visible at rollover and opens a saved historica
     latestMargin: 7.25, finalMargin: 7.25, lastLeader: 1, leadChangeCount: 1,
     leadChanges: [{ at: now.toISOString(), from: -2.75, to: 7.25 }],
     biggestSwings: [{ at: now.toISOString(), from: -2.75, to: 7.25 }],
+    recentChanges: [{ at: new Date(now.getTime() - 60000).toISOString(), from: 0, to: -2.75 },
+      { at: now.toISOString(), from: -2.75, to: 7.25 }],
   };
   const prior = card({ ...live, margin: 7.25, status: 'final' });
   let current = dashboard(12, [prior]);
@@ -92,6 +94,9 @@ test('keeps each league’s week visible at rollover and opens a saved historica
   await page.getByRole('combobox', { name: 'Week' }).selectOption('12');
   await expect(page.getByText('Won by 7.25', { exact: true })).toBeVisible();
   await expect(page.getByText('Last confirmed final margin', { exact: true })).toBeVisible();
+  await expect(page.locator(".margin-history")).toContainText("Down 2.75 → Up 7.25");
+  await page.getByRole("slider", { name: "Explore margin changes" }).press("Home");
+  await expect(page.locator(".margin-history")).toContainText("Tied → Down 2.75");
   await expect(page.getByText('You took the lead', { exact: true })).toBeVisible();
   await expect(page.getByText('10.00-point swing', { exact: true })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);

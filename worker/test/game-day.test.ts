@@ -186,3 +186,15 @@ describe('win estimates', () => {
     }
   });
 });
+
+it('retains the last 120 margin changes and starts fresh for a new week', () => {
+  let history: ReturnType<typeof updateRecap>;
+  for (let i = 1; i <= 125; i++) {
+    history = updateRecap(matchup(i - 1), matchup(i), history, new Date(AT + i * 1000).toISOString());
+  }
+  expect(history!.recentChanges).toHaveLength(120);
+  expect(history!.recentChanges![0]).toMatchObject({ from: 5, to: 6 });
+  expect(history!.recentChanges!.at(-1)?.to).toBe(125);
+  expect(updateRecap(matchup(125), matchup(125), history, nfl.fetchedAt)).toBe(history);
+  expect(updateRecap(matchup(125), matchup(1, 13), history, nfl.fetchedAt)).toBeUndefined();
+});

@@ -1,3 +1,4 @@
+import { MarginHistory } from '../components/MarginHistory';
 import { swingSize, type MarginChange, type MatchupRecap } from '../../../worker/src/recap';
 import type { LeagueCard } from '../types';
 import { pts } from '../format';
@@ -68,6 +69,7 @@ export function Recap({ cards, recaps, week, currentWeek }: {
               <p className="muted game-day-teams">{matchup?.me.name ?? recap?.myTeamName} vs {matchup?.opponent?.name ?? recap?.opponentName}</p>
               <div className={`margin ${margin > 0 ? 'up' : margin < 0 ? 'down' : ''}`}>{resultText(margin, finalMargin !== undefined)}</div>
               <p className="muted">{marginLabel}</p>
+              {recap?.recentChanges && <MarginHistory key={recap.week} changes={recap.recentChanges} />}
               <div className="game-day-columns">
                 <ChangeList heading={`Lead changes (${recap?.leadChangeCount ?? 0})`} changes={recap?.leadChanges ?? []} lead />
                 <ChangeList heading="Biggest swings" changes={recap?.biggestSwings ?? []} />
