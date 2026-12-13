@@ -1,3 +1,5 @@
+import { useContext } from 'react';
+import { Preferences } from '../preferences';
 import { useEffect, useRef, useState } from 'react';
 import { changes, alertLabels, reliable } from '../alerts';
 import { useStoredState } from '../hooks';
@@ -22,6 +24,7 @@ async function notify(title: string, body: string, tag: string) {
 }
 
 export function Alerts({ cards, week }: { cards: LeagueCard[]; week: number }) {
+  const { close } = useContext(Preferences);
   const kinds = useSelection('alert-types', 'lead,lineup,final');
   const muted = useSelection('alert-muted', '');
   const [mode, setMode] = useStoredState<'off' | 'app' | 'device'>('alert-mode', 'off');
@@ -38,7 +41,7 @@ export function Alerts({ cards, week }: { cards: LeagueCard[]; week: number }) {
       const last = prior.current.get(id);
       prior.current.set(id, card);
       if (mode === 'off' || !last || last === card || muted.selected.has(id)) return [];
-      const messages = changes(last, card, week, kinds.selected);
+      const messages = changes(last, card, week, kinds.selected, close);
       if (!messages.length) return [];
       const body = messages.join(' · ');
       if (device) void notify(card.leagueName, body, 'hub-' + id).catch(() =>
@@ -46,7 +49,7 @@ export function Alerts({ cards, week }: { cards: LeagueCard[]; week: number }) {
       return [{ id, text: card.leagueName + ' · ' + body }];
     });
     if (incoming.length) setItems(old => [...incoming, ...old].slice(0, 8));
-  }, [cards, week, mode, device, kinds.selected, muted.selected]);
+  }, [cards, week, close, mode, device, kinds.selected, muted.selected]);
 
   async function enableDevice() {
     try {
@@ -73,7 +76,7 @@ export function Alerts({ cards, week }: { cards: LeagueCard[]; week: number }) {
           <div className="alert-options">
             <fieldset><legend>Events</legend>
               {Object.entries(alertLabels).map(([id, name]) => (
-                <label key={id}><input type="checkbox" checked={kinds.selected.has(id)} onChange={() => kinds.toggle(id)} /> {name}</label>
+                <label key={id}><input type="checkbox" checked={kinds.selected.has(id)} onChange={() => kinds.toggle(id)} /> {id === 'close' ? `Within ${close} points` : name}</label>
               ))}
             </fieldset>
             <fieldset><legend>Leagues</legend>

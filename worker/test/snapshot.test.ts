@@ -260,3 +260,88 @@ describe('replay mode: each replayed week has its own live slot', () => {
     expect([...store.data.keys()].some((k) => k.endsWith(':current'))).toBe(false);
   });
 });
+
+it('archives live changes across rollover and restarts without recording later corrections as plays', async () => {
+  const store = memStore();
+  let now = T0;
+  let next = structuredClone(matchup);
+  const create = () => new SnapshotService({ store, now: () => now, getNfl: async () => liveNfl,
+    fetchMatchup: async () => structuredClone(next), sleep: async () => {} });
+  const svc = create();
+  await svc.getCard({ league });
+  now += 31000;
+  next.me.starters[0].points += 7;
+  const live = await svc.getCard({ league });
+  expect(live.feed[0].delta).toBe(7);
+  now += 31000;
+  next.scoringPeriodId++;
+  expect((await svc.getCard({ league })).feed).toEqual([]);
+  next = structuredClone(matchup);
+  const past = create();
+  const req = { league, week: 12 };
+  expect((await past.getCard(req)).feed).toEqual(live.feed);
+  now += 31000;
+  next.me.starters[0].points += 2;
+  expect((await past.getCard(req)).feed).toEqual(live.feed);
+  now += 31000;
+  next.me.teamId = 'different';
+  expect((await past.getCard(req)).feed).toEqual([]);
+});
+
+it('counts fresh observations only, tracks scheduled fetches, and retains coverage across restarts', async () => {
+  const t = setup();
+  await t.svc.getCard({ league });
+  const hit = await t.svc.getCard({ league, scheduled: true });
+  expect(hit.card.coverage?.count).toBe(1);
+  expect(hit.card.coverage?.scheduled).toBeUndefined();
+  t.clock.advance(360);
+  const next = await t.svc.getCard({ league, scheduled: true });
+  expect(next.card.coverage).toMatchObject({ count: 2, scheduled: next.card.lastSuccessAt, gaps: 1,
+    latestGap: { from: hit.card.lastSuccessAt, to: next.card.lastSuccessAt } });
+  t.clock.advance(31);
+  t.fail(new AdapterError('upstream', 'down'));
+  expect((await t.svc.getCard({ league })).card.coverage).toEqual(next.card.coverage);
+  expect((await setup({ store: t.store }).svc.peek({ league })).card.coverage).toEqual(next.card.coverage);
+  expect(t.store.writes).toBe(3); // two snapshots and one retry, no per-poll coverage writes
+});
+
+it('archives quiet weeks and preserves the first final without adding a false play', async () => {
+  const store = memStore();
+  let now = T0;
+  const next = structuredClone(matchup);
+  next.status = 'final';
+  const svc = new SnapshotService({ store, now: () => now, getNfl: async () => liveNfl,
+    fetchMatchup: async () => structuredClone(next) });
+  const first = await svc.getCard({ league });
+  next.me.points++;
+  next.margin++;
+  next.me.starters[0].points++;
+  now += 31000;
+  const changed = await svc.getCard({ league });
+  expect(changed.feed).toEqual([]);
+  expect(changed.recap).toMatchObject({ finalMargin: next.margin, recentChanges: [], biggestSwings: [], leadChangeCount: 0 });
+  expect(changed.card.coverage?.firstFinal?.me).toBe(first.card.matchup?.me.points);
+  now += 31000;
+  next.scoringPeriodId++;
+  expect((await svc.getCard({ league })).card.coverage?.count).toBe(1);
+  next.scoringPeriodId--;
+  expect((await svc.getCard({ league, week: 12 })).card.coverage).toEqual(changed.card.coverage);
+});
+
+it('ignores breaks between NFL games and resets observations when opponents change', async () => {
+  let now = T0;
+  const next = structuredClone(matchup);
+  const svc = new SnapshotService({ store: memStore(), now: () => now, getNfl: async () => liveNfl,
+    fetchMatchup: async () => structuredClone(next) });
+  await svc.getCard({ league, scheduled: true });
+  now += 3600_000;
+  for (const s of [...next.me.starters, ...next.opponent!.starters]) {
+    if (s.game) s.game.nflGameId += '-late';
+  }
+  expect((await svc.getCard({ league })).card.coverage).toMatchObject({ count: 2, gaps: 0 });
+  now += 31_000;
+  next.opponent!.teamId = 'new';
+  const reset = await svc.getCard({ league });
+  expect(reset.card.coverage?.count).toBe(1);
+  expect(reset.card.coverage?.scheduled).toBeUndefined();
+});

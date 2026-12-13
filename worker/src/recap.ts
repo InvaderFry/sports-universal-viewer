@@ -39,6 +39,12 @@ export function updateRecap(previous: Matchup | undefined, matchup: Matchup, sto
   const weekFinalMargin = matchup.scoringPeriodComplete ? to : matchup.status === 'unknown' ? history?.weekFinalMargin : undefined;
   if (from === to && finalMargin === history?.finalMargin && weekFinalMargin === history?.weekFinalMargin) return history;
 
+  // Preserve what happened during play if a completed score is revised.
+  if (history && ((history.finalMargin !== undefined && matchup.status === 'final') ||
+      (history.weekFinalMargin !== undefined && matchup.scoringPeriodComplete))) {
+    return { ...history, latestMargin: to, finalMargin, weekFinalMargin };
+  }
+
   const lastLeader = history?.lastLeader ?? Math.sign(from);
   const leader = Math.sign(to);
   const leadChanged = lastLeader !== 0 && leader !== 0 && leader !== lastLeader;

@@ -15,7 +15,7 @@ export function reliable(card: LeagueCard, week: number) {
   return !card.stale && !card.error && m?.scoringPeriodId === week && !m.nflStatusStale && m.status !== 'unknown';
 }
 
-export function changes(before: LeagueCard, after: LeagueCard, week: number, enabled: Set<string>) {
+export function changes(before: LeagueCard, after: LeagueCard, week: number, enabled: Set<string>, close = 5) {
   const a = before.matchup;
   const b = after.matchup;
   if (!a?.opponent || !b?.opponent || a.me.teamId !== b.me.teamId || a.opponent.teamId !== b.opponent.teamId ||
@@ -40,7 +40,7 @@ export function changes(before: LeagueCard, after: LeagueCard, week: number, ena
   if (enabled.has('lead') && a.status === 'live' && b.margin !== 0 && Math.sign(a.margin) !== Math.sign(b.margin)) {
     messages.push((b.margin > 0 ? 'You took the lead by ' : 'Opponent took the lead by ') + pts(Math.abs(b.margin)));
   }
-  if (enabled.has('close') && Math.abs(a.margin) > 5 && Math.abs(b.margin) <= 5) messages.push('Within 5 points');
+  if (enabled.has('close') && Math.abs(a.margin) > close && Math.abs(b.margin) <= close) messages.push(`Within ${close} points`);
   if (enabled.has('odds')) {
     const prior = before.estimate?.win;
     const current = after.estimate?.win;

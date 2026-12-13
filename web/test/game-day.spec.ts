@@ -497,3 +497,154 @@ test('blocked simulation workers leave live scores available', async ({ page }) 
   await expect(page.getByText('51.80', { exact: true })).toBeVisible();
   await expect(page.locator('.win-chance')).toHaveCount(0);
 });
+
+test('season loads weeks on demand, counts a playoff once and links to reports and saved plays', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 820 });
+  const weeks: number[] = [];
+  await page.route('**/api/dashboard*', route => {
+    const week = Number(new URL(route.request().url()).searchParams.get('week')) || 3;
+    weeks.push(week);
+    const m: Matchup = { ...live, scoringPeriodId: week, matchupWeeks: week === 1 ? [1] : [2, 3],
+      status: week === 2 ? 'live' : 'final', scoringPeriodComplete: week === 2 ? true : undefined,
+      margin: week === 1 ? -6 : 4, me: { ...live.me, pointsThisWeek: week * 10 } };
+    const event: FeedEvent = { id: 'a', at: now.toISOString(), sinceMs: 30000, provider: 'espn', leagueId: '1',
+      leagueName: 'Home League', scoringPeriodId: week, playerId: '2', name: 'Archived player', position: 'QB',
+      nflTeam: 'CIN', side: 'me', slot: 'QB', delta: 7, points: 7, marginAfter: 3 };
+    return route.fulfill({ json: { ...dashboard(week, [card(m)]), feed: [event] } });
+  });
+  await page.goto('/');
+  await page.getByRole('link', { name: 'Season' }).click();
+  await expect(page.locator('.insights article').first()).toContainText('60.00 /');
+  expect(weeks).toEqual([3, 2, 1]);
+  await expect(page.locator('.insights article').first()).toContainText('1–1–0');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+  await page.getByRole('button', { name: 'W2', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Week 2 report card' })).toBeVisible();
+  await page.getByRole('link', { name: 'Plays' }).click();
+  await expect(page.getByText('Archived player')).toBeVisible();
+});
+
+test('persists section order, importance, density and the shared close threshold', async ({ page }) => {
+  await page.route('**/api/dashboard', route => route.fulfill({ json: dashboard(12, [card({ ...live, margin: 7 })]) }));
+  await page.goto('/');
+  await page.getByText('Customize dashboard').click();
+  await page.getByLabel('Close game').selectOption('10');
+  await page.getByLabel('Compact cards').check();
+  await page.locator('.customize').getByLabel('Home League').selectOption('2');
+  for (let i = 0; i < 2; i++) await page.getByRole('button', { name: 'Move Matchups up' }).click();
+  await page.reload();
+  await expect(page.locator('.dashboard > :first-child')).toHaveClass(/compact/);
+  await expect(page.locator('.week-summary')).toContainText('Within 10 live1');
+  await page.getByText('Customize dashboard').click();
+  await expect(page.locator('.customize').getByLabel('Home League')).toHaveValue('2');
+  await page.getByText('Restore dashboard defaults').click();
+  await expect(page.locator('.week-summary')).toContainText('Within 5 live0');
+});
+
+test('compares matching league-weeks only and flags a partial prior season', async ({ page }) => {
+  await page.route('**/api/dashboard*', route => {
+    const params = new URL(route.request().url()).searchParams;
+    const week = Number(params.get('week')) || 2;
+    const prior = params.get('season') === 'previous';
+    const m: Matchup = { ...live, scoringPeriodId: week, matchupWeeks: [week], status: 'final',
+      me: { ...live.me, pointsThisWeek: prior ? 70 : 90 } };
+    return route.fulfill({ json: dashboard(week, [card(m, { stale: prior && week === 1 })]) });
+  });
+  await page.goto('/#/season');
+  await page.getByLabel('Compare previous season').check();
+  await expect(page.getByRole('alert')).toContainText('prior W1');
+  await expect(page.getByText(/1 matching league-weeks/)).toBeVisible();
+  await expect(page.locator('article').filter({ hasText: 'This season' })).toContainText('90.00 /');
+  await expect(page.locator('article').filter({ hasText: 'Previous season' })).toContainText('70.00 /');
+});
+
+test('shows weekly score differences without changing the matchup score', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 810 });
+  const m = { ...live, me: { ...live.me, scoreDifference: { starters: 45, roster: 48, live: 49 } } };
+  await page.route('**/api/dashboard', route => route.fulfill({ json: dashboard(12, [card(m)]) }));
+  await page.goto('/');
+  await page.getByText('Check scores').click();
+  await page.getByText('Week 12 · ESPN totals differ').click();
+  await expect(page.locator('.score-check')).toContainText('Starters45.00');
+  await expect(page.locator('.score-check')).toContainText('Live total49.00');
+  await expect(page.locator('.scoreboard')).toContainText(live.me.points.toFixed(2));
+});
+
+test('shows recorded coverage and revised finals without mislabeling stale results', async ({ page }) => {
+  const first = '2026-11-29T19:00:00Z';
+  const last = now.toISOString();
+  const coverage = { first, last, count: 6, scheduled: last, gaps: 1, latestGap: { from: first, to: last },
+    firstFinal: { me: 111, opponent: 109, at: first } };
+  const m = { ...live, status: 'final' as const };
+  await page.route('**/api/dashboard', route => route.fulfill({ json: dashboard(12, [
+    card(m, { coverage }), card(m, { coverage, stale: true, leagueId: '2', leagueName: 'Other' }),
+  ]) }));
+  await page.goto('/#/recap');
+  await expect(page.getByText('Final score changed')).toHaveCount(1);
+  await expect(page.getByText(/First seen · 111.00/)).toBeVisible();
+  await page.getByText('6 observations · 1 live gap').first().click();
+  await expect(page.getByText(/Latest gap/).first()).toBeVisible();
+  await expect(page.getByText(/Scheduled fetch/).first().locator('time')).toHaveAttribute('datetime', last);
+});
+
+test('a replay clock outage keeps scores visible without enabling live alerts', async ({ page }) => {
+  await page.route('**/api/dashboard', route => route.fulfill({ json: { ...dashboard(12, [card(live)]), replayMode: true } }));
+  await page.goto('/');
+  await expect(page.getByText(/Replay · Clock unavailable/)).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Home League matchup details' })).toBeVisible();
+  await expect(page.getByText(/Game-day alerts/)).toHaveCount(0);
+});
+
+test('season comparison reuses an in-flight week when switching modes', async ({ page }) => {
+  let release!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  let requests = 0;
+  await page.route('**/api/dashboard*', async route => {
+    const params = new URL(route.request().url()).searchParams;
+    const week = Number(params.get('week')) || 2;
+    if (week === 1 && !params.has('season')) {
+      requests++;
+      await gate;
+    }
+    const m: Matchup = { ...live, scoringPeriodId: week, matchupWeeks: [week], status: 'final' };
+    await route.fulfill({ json: dashboard(week, [card(m)]) });
+  });
+  await page.goto('/#/season');
+  await expect.poll(() => requests).toBe(1);
+  await page.getByLabel('Compare previous season').check();
+  await expect(page.getByText(/Loading history .*\/ 3/)).toBeVisible();
+  release();
+  await expect(page.getByText(/2 matching league-weeks/)).toBeVisible();
+  await expect(page.getByRole('alert')).toHaveCount(0);
+  expect(requests).toBe(1);
+});
+
+test('season keeps completed weeks on rate limits and retries only missing history', async ({ page }) => {
+  const requests: number[] = [];
+  let limited = true;
+  await page.route('**/api/dashboard*', route => {
+    const week = Number(new URL(route.request().url()).searchParams.get('week')) || 4;
+    requests.push(week);
+    const m: Matchup = { ...live, scoringPeriodId: week, matchupWeeks: [week], status: 'final',
+      me: { ...live.me, pointsThisWeek: 25 } };
+    const c = limited && week === 2 ? card(m, { error: 'rate_limited', stale: true }) : card(m);
+    return route.fulfill({ json: dashboard(week, [c]) });
+  });
+  await page.goto('/#/season');
+  await expect(page.getByRole('alert')).toContainText('ESPN request limit reached');
+  const summary = page.locator('.insights article').first();
+  await expect(summary).toContainText('50.00 /');
+  expect(requests).toEqual([4, 3, 2]);
+  limited = false;
+  await page.getByRole('button', { name: 'Retry', exact: true }).click();
+  await expect(summary).toContainText('100.00 /');
+  expect(requests).toEqual([4, 3, 2, 2, 1]);
+});
+
+test('season shows its own empty state after an initial dashboard failure', async ({ page }) => {
+  await page.route('**/api/dashboard', route => route.fulfill({ status: 401, json: { error: 'unauthorized' } }));
+  await page.goto('/#/season');
+  await expect(page.getByText(/Your session ended/)).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Season', exact: true })).toBeVisible();
+  await expect(page.locator('.dashboard')).toHaveCount(0);
+});

@@ -47,13 +47,17 @@ export function settingsKey(season: number, up: Pick<Upstream, 'replayUrl' | 're
 }
 
 /** The replay clock for the app's banner; undefined if the replay server doesn't answer. */
-export async function replayStatus(up: Upstream): Promise<Dashboard['replay']> {
+type ReplayData = NonNullable<Dashboard['replay']> & {
+  history?: { coverage?: Record<string, import('./adapters/types').Coverage>; feed: import('./feed').FeedEvent[]; recaps: Record<string, import('./recap').MatchupRecap> };
+};
+export async function replayStatus(up: Upstream, includeHistory = true): Promise<ReplayData | undefined> {
   if (!up.replayUrl) return undefined;
   try {
-    const res = await fetch(`${up.replayUrl}/control/status`, { signal: AbortSignal.timeout(500) });
+    const endpoint = includeHistory ? 'dashboard' : 'status';
+    const res = await fetch(`${up.replayUrl}/control/${endpoint}`, { signal: AbortSignal.timeout(includeHistory ? 2000 : 500) });
     if (!res.ok) return undefined;
-    const s = (await res.json()) as NonNullable<Dashboard['replay']>;
-    return { virtualTime: s.virtualTime, speed: s.speed, playing: s.playing, week: s.week, start: s.start, end: s.end };
+    const s = (await res.json()) as ReplayData;
+    return { history: s.history, virtualTime: s.virtualTime, speed: s.speed, playing: s.playing, week: s.week, start: s.start, end: s.end };
   } catch {
     return undefined;
   }

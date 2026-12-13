@@ -64,6 +64,13 @@ export const TeamSideSchema = z.object({
   logoUrl: z.string().optional(),
   points: z.number(),
   pointsThisWeek: z.number(),
+  /** Comparable weekly values, only when ESPN sources disagree. */
+  scoreDifference: z.object({
+    starters: z.number().optional(),
+    roster: z.number().optional(),
+    period: z.number().optional(),
+    live: z.number().optional(),
+  }).optional(),
   projected: z.number().optional(),
   startersLeft: z.number().int(),
   startersPlaying: z.number().int(),
@@ -95,12 +102,21 @@ export const MatchupSchema = z.object({
 });
 export type Matchup = z.infer<typeof MatchupSchema>;
 
+const CoverageSchema = z.object({
+  first: z.string(), last: z.string(), count: z.number().int(), scheduled: z.string().optional(),
+  gaps: z.number().int(),
+  latestGap: z.object({ from: z.string(), to: z.string() }).optional(),
+  firstFinal: z.object({ me: z.number(), opponent: z.number(), at: z.string() }).optional(),
+});
+export type Coverage = z.infer<typeof CoverageSchema>;
+
 export const LeagueCardSchema = z.object({
   provider: ProviderSchema,
   leagueId: z.string(),
   leagueName: z.string(),
   scoringLabel: z.string().optional(),
   matchup: MatchupSchema.nullable(),
+  coverage: CoverageSchema.optional(),
   lastSuccessAt: z.string().nullable(),
   stale: z.boolean(),
   error: FetchErrorSchema,
@@ -115,6 +131,8 @@ export const DashboardSchema = z.object({
   nextPollAt: z.string(),
   globalError: z.literal('auth').nullable().optional(),
   leagues: z.array(LeagueCardSchema),
+  /** Remains true if the local replay clock is temporarily unavailable. */
+  replayMode: z.literal(true).optional(),
   /** Present only in local replay mode (`pnpm dev:replay`): the recording's clock. */
   replay: z.object({
     virtualTime: z.string(),

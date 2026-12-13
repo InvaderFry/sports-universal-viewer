@@ -380,3 +380,25 @@ select, .btn {
 .exposure details { border-top: 1px solid var(--line); }
 .exposure p { margin: 0 0 10px; overflow-wrap: anywhere; }
 .exposure span { display: block; color: var(--muted); margin: 3px 0 0 16px; font-variant-numeric: tabular-nums; }
+
+.tabs { flex-wrap: wrap; }
+.insights { margin-bottom: 20px; }
+.insights h3 { margin: 0 0 8px; }
+.insights .game-day-card { line-height: 1.6; }
+.insights select { max-width: 75%; }
+.metric { display: flex; gap: 6px; justify-content: space-between; flex-wrap: wrap; font-variant-numeric: tabular-nums; }
+.history-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr)); align-items: start; gap: 14px; margin-top: 14px; }
+.week-result { display: grid; grid-template-columns: 56px minmax(0, 1fr); gap: 12px; padding: 10px 0; border-top: 1px solid var(--line); align-items: center; }
+.week-result button { min-height: 44px; }
+.trend { background: var(--accent); height: 5px; border-radius: 4px; }
+.trend.against { background: var(--muted); margin: 3px 0 7px; }
+.dashboard { display: grid; gap: 14px; grid-template-columns: minmax(0, 1fr); }
+.dashboard .week-summary, .dashboard .watch { margin: 0; }
+.dashboard .watch { border: 1px solid var(--line); border-radius: var(--radius); padding: 10px 14px; background: var(--surface); }
+.compact .card { min-height: 0; padding: 9px 12px; gap: 2px; }
+.customize .metric { align-items: center; }
+.customize .metric button { min-width: 44px; min-height: 44px; margin: 2px; }
+.score-check { margin: 12px 0; padding: 0 12px; border: 1px solid var(--line); border-radius: var(--radius); overflow-wrap: anywhere; }
+.score-check summary { color: var(--text); font-weight: 600; cursor: pointer; padding: 12px 0; }
+.score-check > div { padding-bottom: 12px; }
+.score-check p { color: var(--muted); margin: 0 0 10px; }

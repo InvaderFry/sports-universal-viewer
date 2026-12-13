@@ -1,5 +1,7 @@
 import { lineupWarnings } from '../lineup';
-import { GameToWatch } from './GameToWatch';
+import { useContext } from 'react';
+import { Preferences } from '../preferences';
+
 import type { LeagueCard, Matchup } from '../types';
 
 function record(margins: number[]) {
@@ -10,6 +12,7 @@ function record(margins: number[]) {
 }
 
 export function WeekSummary({ cards, week }: { cards: LeagueCard[]; week: number }) {
+  const { close } = useContext(Preferences);
   const games: Matchup[] = [];
   let excluded = 0;
   for (const card of cards) {
@@ -33,7 +36,7 @@ export function WeekSummary({ cards, week }: { cards: LeagueCard[]; week: number
         <div>Final record<strong>{finals.length ? record(finals.map(m => m.margin)) : '—'}</strong></div>
         <div>Projected record<strong>{projections.length ? record(projections) : '—'}</strong></div>
         <div>Leading live<strong>{live.filter(m => m.margin > 0).length} of {live.length}</strong></div>
-        <div>Within 5 live<strong>{live.filter(m => Math.abs(m.margin) <= 5).length}</strong></div>
+        <div>Within {close} live<strong>{live.filter(m => Math.abs(m.margin) <= close).length}</strong></div>
       </div>
       {projections.length < games.length && <small>Projected record covers {projections.length} of {games.length} matchups. </small>}
       {excluded > 0 && <small>Excluded {excluded} with stale, missing or other-week scores.</small>}
@@ -46,7 +49,6 @@ export function WeekSummary({ cards, week }: { cards: LeagueCard[]; week: number
           </div>
         );
       })}
-      <GameToWatch cards={cards} week={week} />
     </section>
   );
 }

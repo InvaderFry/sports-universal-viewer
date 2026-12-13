@@ -1,3 +1,4 @@
+import { ScoreCheck } from '../components/ScoreCheck';
 import { useEffect, useRef } from 'react';
 import type { LeagueCard, PlayerSlot } from '../types';
 import { ago, errorText, injuryTag, marginText, projText, pts, signClass } from '../format';
@@ -128,6 +129,7 @@ export function MatchupView({ card, pinned, onPin, now, onBack, onPrev, onNext, 
             </p>
           )}
 
+          <ScoreCheck matchup={m} />
           <h2 className="section">Starters</h2>
           <Rows mine={m.me.starters} theirs={m.opponent?.starters ?? []} />
 

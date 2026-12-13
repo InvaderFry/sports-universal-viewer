@@ -231,9 +231,22 @@ function parseSide(side: any, ctx: { week: number; matchupWeeks: number[]; summa
     projThisWeek += st === 'post' ? s.points : st === 'pre' ? proj : s.points + remainingProjection(s);
   }
 
-  // VERIFY: appliedStatTotal on rosterForCurrentScoringPeriod = this week's live total.
   const starterSum = starters.reduce((a, s) => a + s.points, 0);
-  const pointsThisWeek = Number(side.rosterForCurrentScoringPeriod?.appliedStatTotal ?? starterSum);
+  const score = (value: unknown) => typeof value === 'number' && Number.isFinite(value) ? round2(value) : undefined;
+  // A playoff total can include another week. Compare only values with
+  // the same scope, and ignore totalPoints (often zero during a live game).
+  const weekly = {
+    starters: starters.some(s => s.player) ? round2(starterSum) : undefined,
+    roster: score(side.rosterForCurrentScoringPeriod?.appliedStatTotal),
+    period: score(side.pointsByScoringPeriod?.[String(ctx.week)]),
+    live: ctx.matchupWeeks.length === 1 ? score(side.totalPointsLive) : undefined,
+  };
+  // During play the period map can lag the lineup. In multi-week
+  // rounds the live total is cumulative, so use this week's starters.
+  const inProgress = !ctx.games || playing > 0 || left > 0;
+  const pointsThisWeek = weekly.roster ?? (inProgress ? weekly.live ?? weekly.starters : undefined)
+    ?? weekly.period ?? weekly.live ?? weekly.starters ?? 0;
+  const differs = Object.values(weekly).some(value => value !== undefined && value !== pointsThisWeek);
 
   // Cumulative across a multi-week matchup. VERIFY whether totalPointsLive is
   // already cumulative in two-week playoff rounds; until then, sum prior weeks
@@ -257,6 +270,7 @@ function parseSide(side: any, ctx: { week: number; matchupWeeks: number[]; summa
     ...(info?.owner ? { owner: info.owner } : {}),
     points: round2(points),
     pointsThisWeek: round2(pointsThisWeek),
+    ...(differs ? { scoreDifference: weekly } : {}),
     ...(projected !== undefined ? { projected: round2(projected) } : {}),
     startersLeft: left,
     startersPlaying: playing,
@@ -458,6 +472,7 @@ export function makeEspnAdapter(
         opts.timings.settings = { upstreamMs: 0, bytes: 0, cached: true };
       }
       const summary = summarizeLeagueSettings(raw);
+      if (summary.season !== league.season) throw new AdapterError('parse', 'ESPN returned another season');
       const scoringPeriodId = week ?? summary.currentScoringPeriod;
       const mp = matchupPeriodFor(summary, scoringPeriodId);
       const myTeamId = resolveMyTeamId(summary, league.myTeamId, opts.swid);

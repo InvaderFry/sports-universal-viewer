@@ -1,5 +1,5 @@
 // Replay mode (`pnpm dev:replay`): the fake ESPN server and the Worker's switch to it.
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { AddressInfo } from 'node:net';
 import { createServer } from 'node:http';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -223,4 +223,23 @@ describe('startup', () => {
     await new Promise<void>((r) => server.close(() => r()));
     expect(await waitUntilReady(`http://127.0.0.1:${port}/api/health`, { timeoutMs: 300, intervalMs: 50 })).toBe(false);
   });
+});
+
+it('retains observation coverage across a broken recorded frame', async () => {
+  const { indexRecording } = await import('../scripts/replay-history');
+  const l = rec.leagues[0];
+  const w = l.weeks.get(12)!;
+  const first = w.frames[0];
+  const bad = { ...first, at: first.at + 60000, live: first.live + '.missing' };
+  const last = { ...first, at: first.at + 360000 };
+  const recording = { ...rec, leagues: [{ ...l, weeks: new Map([[12, { ...w, frames: [first, bad, last] }]]) }] };
+  const state = replayState({ recording, week: 12, playing: false });
+  const league = { provider: 'espn' as const, leagueId: l.leagueId, season: 2026, myTeamId: '1', displayName: 'Test', sortOrder: 1 };
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  try {
+    const history = indexRecording(state, [league]);
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('Skipped 1 '));
+    expect(history.at(last.at).coverage[l.leagueId]).toMatchObject({ count: 2, first: new Date(first.at).toISOString() });
+    expect(history.at(bad.at).coverage[l.leagueId].count).toBe(1);
+  } finally { warn.mockRestore(); }
 });

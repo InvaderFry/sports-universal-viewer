@@ -1,3 +1,6 @@
+import { useContext } from 'react';
+import { Preferences } from '../preferences';
+import { GameToWatch } from './GameToWatch';
 import { WinChance } from '../components/WinChance';
 import { WeekSummary } from './WeekSummary';
 import type { LeagueCard } from '../types';
@@ -27,7 +30,7 @@ function Freshness({ card, now }: { card: LeagueCard; now: number }) {
   return <span className={`fresh fresh-${level}`}>{text}</span>;
 }
 
-export function MatchupCard({ card, pinned, now, onOpen, week, plays = [] }: { card: LeagueCard; pinned: boolean; now: number; onOpen: () => void; week?: number; plays?: FeedPlay[] }) {
+export function MatchupCard({ card, pinned, now, playTime = now, onOpen, week, plays = [] }: { card: LeagueCard; pinned: boolean; now: number; playTime?: number; onOpen: () => void; week?: number; plays?: FeedPlay[] }) {
   const m = card.matchup;
   const flash = useScoreFlash(m?.me.points, m?.opponent?.points);
   const proj = m ? projText(m.projectedMargin) : null;
@@ -38,6 +41,7 @@ export function MatchupCard({ card, pinned, now, onOpen, week, plays = [] }: { c
         <span className="league">{card.leagueName}</span>
         {pinned && <span className="chip chip-accent">Pinned</span>}
         {card.scoringLabel && <span className="chip">{card.scoringLabel}</span>}
+        {(m?.me.scoreDifference || m?.opponent?.scoreDifference) && <span className="chip fresh-warn">Check scores</span>}
         {m?.roundLabel && <span className="chip chip-accent">{m.roundLabel}</span>}
         {m && week && m.scoringPeriodId !== week ? <span className="chip fresh-warn">Week {m.scoringPeriodId} scores</span> : null}
         {m?.nflStatusStale && <span className="chip fresh-warn">NFL status delayed</span>}
@@ -92,7 +96,7 @@ export function MatchupCard({ card, pinned, now, onOpen, week, plays = [] }: { c
             {last.effect.signed >= 0 ? '+' : '−'}
             {Math.abs(last.effect.signed).toFixed(1)}
           </b>{' '}
-          <span className="muted">· {ago(last.play.at, now)}</span>
+          <span className="muted">· {ago(last.play.at, playTime)}</span>
         </div>
       )}
 
@@ -103,15 +107,16 @@ export function MatchupCard({ card, pinned, now, onOpen, week, plays = [] }: { c
   );
 }
 
-export function Overview({ cards, now, pinned, onOpen, plays, week }: { cards: LeagueCard[]; now: number; pinned: ReadonlySet<string>; onOpen: (leagueId: string) => void; plays: FeedPlay[]; week?: number }) {
-  return (
-    <>
-      {week && <WeekSummary cards={cards} week={week} />}
-      <div className="grid">
+export function Overview({ cards, now, playTime, pinned, onOpen, plays, week }: { cards: LeagueCard[]; now: number; playTime?: number; pinned: ReadonlySet<string>; onOpen: (leagueId: string) => void; plays: FeedPlay[]; week?: number }) {
+  const { order, compact } = useContext(Preferences);
+  const sections = {
+    summary: week && <WeekSummary key="summary" cards={cards} week={week} />,
+    games: week && <GameToWatch key="games" cards={cards} week={week} />,
+    cards: <div key="cards" className={compact ? 'grid compact' : 'grid'}>
         {cards.map((c) => (
-          <MatchupCard key={`${c.leagueId}:${c.matchup?.scoringPeriodId ?? ''}`} card={c} pinned={pinned.has(c.leagueId)} now={now} plays={plays} week={week} onOpen={() => onOpen(c.leagueId)} />
+          <MatchupCard key={`${c.leagueId}:${c.matchup?.scoringPeriodId ?? ''}`} card={c} pinned={pinned.has(c.leagueId)} now={now} playTime={playTime} plays={plays} week={week} onOpen={() => onOpen(c.leagueId)} />
         ))}
-      </div>
-    </>
-  );
+      </div>,
+  };
+  return <div className="dashboard">{order.map(key => sections[key])}</div>;
 }

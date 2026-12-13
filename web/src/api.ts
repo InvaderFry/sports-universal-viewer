@@ -22,12 +22,14 @@ export class LoginRequired extends Error {
  * session (a 302 to the login page) into an opaque redirect we can detect,
  * instead of a CORS error.
  */
-export async function fetchDashboard(opts: { simulate?: string; week?: number } = {}): Promise<DashboardData> {
+export async function fetchDashboard(opts: { simulate?: string; week?: number; signal?: AbortSignal; scoresOnly?: boolean; previous?: boolean } = {}): Promise<DashboardData> {
   const q = new URLSearchParams();
+  if (opts.scoresOnly) q.set('scoresOnly', '1');
+  if (opts.previous) q.set('season', 'previous');
   if (opts.simulate) q.set('simulate', opts.simulate);
   if (opts.week) q.set('week', String(opts.week));
   const qs = q.toString();
-  const res = await fetch(`/api/dashboard${qs ? `?${qs}` : ''}`, { credentials: 'same-origin', cache: 'no-store', redirect: 'manual' });
+  const res = await fetch(`/api/dashboard${qs ? `?${qs}` : ''}`, { signal: opts.signal, credentials: 'same-origin', cache: 'no-store', redirect: 'manual' });
   if (res.type === 'opaqueredirect' || res.status === 0) throw new LoginRequired();
   if (!res.ok) {
     const body = (await res.json().catch(() => ({}))) as { error?: string; detail?: string };
@@ -38,7 +40,7 @@ export async function fetchDashboard(opts: { simulate?: string; week?: number } 
     throw new Error(`Server error ${res.status}`);
   }
   const data: DashboardData = await res.json();
-  return withEstimates(data);
+  return opts.scoresOnly ? data : withEstimates(data);
 }
 
 /** Goes to the network (the service worker ignores /api/*), so Access can log in again. */

@@ -1,6 +1,6 @@
 import { changes } from '../../web/src/alerts';
 import { forecast } from '../../web/src/forecast';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { LeagueCard, LeagueConfig, Matchup, NflState, PlayerSlot } from '../src/adapters/types';
 import type { Env } from '../src/env';
 import app from '../src/index';
@@ -104,6 +104,7 @@ describe('Game-day views', () => {
     };
     const get = async (query: string) => (await app.request(`http://localhost/api/dashboard${query}`, {}, env)).json();
     expect(await get('')).toMatchObject({ nflWeek: 12, feed: [{ scoringPeriodId: 12 }, { scoringPeriodId: 11 }] });
+    expect(await get('?week=12&scoresOnly=1')).toMatchObject({ feed: [], recaps: {} });
     expect(await get('?week=12')).toMatchObject({ nflWeek: 12, feed: [{ scoringPeriodId: 12 }] });
   });
 });
@@ -243,4 +244,101 @@ it('uses the same live defense adjustment for lead targets, rooting and forecast
   expect(winScenarios([c])[0]).toMatchObject({ theirEstimate: -2, target: 2.01 });
   expect(buildRooting([c]).players[0].netRemaining).toBe(2);
   expect(forecast(c)!.win).toBeGreaterThan(0);
+});
+
+it('reconstructs bounded replay feeds and recaps identically on rewind and big-play seek', async () => {
+  const { ReplayHistory } = await import('../scripts/replay-history');
+  const { handle, ReplayClock } = await import('../scripts/replay-server');
+  const history = new ReplayHistory();
+  const a = matchup(-2);
+  const b = structuredClone(matchup(4));
+  b.me.starters[0].points += 6;
+  history.record(league, AT, a);
+  history.record(league, AT + 1000, b, a);
+  const state = { history, week: 12, clock: new ReplayClock(AT, AT + 2000, { playing: false }),
+    frames: [AT, AT + 1000, AT + 2000], rec: { dir: '', leagues: [] } };
+  const seek = (t: string) => handle(state, 'POST', new URL('http://localhost/control/seek?t=' + t), {});
+  const view = () => history.at(state.clock.virtual());
+  const before = view();
+  expect(seek('next').status).toBe(200);
+  const after = view();
+  expect(after.coverage[league.leagueId].count).toBe(2);
+  expect(before.coverage[league.leagueId].count).toBe(1);
+  expect(after.feed[0].delta).toBe(6);
+  expect(after.recaps['1'].leadChangeCount).toBe(1);
+  seek('start');
+  expect(view()).toEqual(before);
+  seek('end');
+  expect(seek('previous').status).toBe(200);
+  expect(view()).toEqual(after);
+});
+
+it('applies league weights only to combined importance and uses the selected close threshold', async () => {
+  const { importance } = await import('../../web/src/importance');
+  const a = { ...card(matchup(12)), estimate: { gain: 0.1, loss: -0.1, win: 0.5 } };
+  const players = buildRooting([a]).players;
+  const impact = importance([a], players, { '1': 3 }).get(players[0])!;
+  expect(impact.total).toBeCloseTo(0.3);
+  expect([...impact.effects.values()]).toEqual([0.1]);
+  expect(changes(a, card(matchup(8)), 12, new Set(['close']), 10)).toEqual(['Within 10 points']);
+});
+
+it('tracks the analytic one-event probability for a tied matchup with a single active starter', () => {
+  // At halftime a 3.6 point QB projection leaves mean 1.8, or one
+  // expected burst. The small rounding threshold costs <0.2 percentage points.
+  const m = structuredClone(matchup(0));
+  m.me.starters[0].projected = 3.6;
+  expect(Math.abs(forecast(card(m))!.win - (1 - Math.exp(-1)))).toBeLessThan(0.03);
+});
+
+it('limits previous-season history to regular weeks and resolves ownership afresh', async () => {
+  const requests: LeagueConfig[] = [];
+  const namespace = {
+    idFromName: (name: string) => name,
+    get: () => ({ getCard: async (req: { league: LeagueConfig }) => {
+      requests.push(req.league);
+      return { card: card(matchup(0)), feed: [] };
+    } }),
+  } as unknown as Env['LEAGUE'];
+  const env = { ENV: 'dev', LEAGUES_JSON: JSON.stringify([league]), ESPN_S2: 'fixture', ESPN_SWID: '{fixture}', LEAGUE: namespace };
+  const query = (suffix: string) => app.request('http://localhost/api/dashboard?season=previous' + suffix, {}, env);
+  expect((await query('')).status).toBe(400);
+  expect((await query('&week=19')).status).toBe(400);
+  expect((await query('&week=12')).status).toBe(200);
+  expect(requests).toEqual([{ ...league, season: 2025, myTeamId: '' }]);
+});
+
+it.each([true, false])('revises a completed score once and preserves the original swings (round over = %s)', roundOver => {
+  const end = (margin: number): Matchup => roundOver ? matchup(margin, 12, 'final')
+    : { ...matchup(margin), matchupWeeks: [12, 13], scoringPeriodComplete: true };
+  const first = updateRecap(matchup(3), end(2), undefined, nfl.fetchedAt)!;
+  const revised = updateRecap(end(2), end(-1), first, nfl.fetchedAt)!;
+  expect(revised.latestMargin).toBe(-1);
+  expect(revised.finalMargin).toBe(roundOver ? -1 : undefined);
+  expect(revised.weekFinalMargin).toBe(roundOver ? undefined : -1);
+  expect(revised.recentChanges).toEqual(first.recentChanges);
+  expect(revised.leadChangeCount).toBe(0);
+  expect(updateRecap(end(-1), end(-1), revised, nfl.fetchedAt)).toBe(revised);
+});
+
+it('keeps replay scores on a clock failure, suppresses stale history and skips season metadata calls', async () => {
+  const fetchReplay = vi.spyOn(globalThis, 'fetch').mockRejectedValue(new DOMException('timeout', 'TimeoutError'));
+  const data = card(matchup(5));
+  const namespace = {
+    idFromName: (name: string) => name,
+    get: () => ({ getCard: async () => ({ card: data, feed: [{ at: nfl.fetchedAt }], recap: { week: 12 } }) }),
+  } as unknown as Env['LEAGUE'];
+  const env = { ENV: 'dev', LEAGUES_JSON: JSON.stringify([league]), ESPN_S2: 'fixture', ESPN_SWID: '{fixture}',
+    LEAGUE: namespace, REPLAY_URL: 'http://localhost:8790' };
+  const query = (suffix: string) => app.request('http://localhost/api/dashboard' + suffix, {}, env);
+  try {
+    const response = await query('');
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ replayMode: true, leagues: [data], feed: [], recaps: {} });
+    expect(fetchReplay).toHaveBeenCalledTimes(1);
+    expect((await query('?week=11&scoresOnly=1')).status).toBe(200);
+    expect(fetchReplay).toHaveBeenCalledTimes(1);
+    await query('?week=10');
+    expect(fetchReplay.mock.calls[1][0]).toBe('http://localhost:8790/control/status');
+  } finally { fetchReplay.mockRestore(); }
 });

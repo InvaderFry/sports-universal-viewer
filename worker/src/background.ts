@@ -23,7 +23,7 @@ export async function collectScores(env: Env, now: number) {
   if (!inGameWindow(nfl, now)) return;
   const ctx = buildCtx({ userId: OWNER_ID, email: env.ALLOWED_EMAIL }, env);
   const leagues = ctx.leagues.filter(l => l.provider === 'espn' && l.season === nfl.season);
-  const results = await Promise.allSettled(leagues.map(l => leagueCard(env, ctx, l, undefined)));
+  const results = await Promise.allSettled(leagues.map(l => leagueCard(env, ctx, l, { scheduled: true })));
   const failures = results.filter(r => r.status === 'rejected' || r.value.card.error);
   if (failures.length) console.warn('Background refresh failures', failures.length, 'of', leagues.length);
 }
