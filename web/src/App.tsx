@@ -213,6 +213,11 @@ export function App() {
               <div key={i} className="card skeleton" />
             ))}
           </div>
+        ) : view === 'season' && (!shownWeek || !cards.length) ? (
+          <section className="insights">
+            <h1 className="view-title">Season</h1>
+            <p className="muted">Season history needs a scoring week and at least one league.</p>
+          </section>
         ) : view === 'season' && shownWeek ? (
           <Season replay={isReplay} cards={cards} week={shownWeek} simulate={SIMULATE} close={prefs.value.close} open={w => {
             setWeek(w === currentWeek ? undefined : w);

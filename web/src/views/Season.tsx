@@ -21,8 +21,6 @@ function Totals({ name, rows, close, combined }: { name: string; rows: Result[];
   </article>;
 }
 
-class StopHistory extends Error {}
-
 export function Season({ cards, week, open, close, simulate, replay }: {
   replay: boolean;
   cards: LeagueCard[]; week: number; open: (w: number) => void; close: number; simulate?: string;
@@ -39,44 +37,48 @@ export function Season({ cards, week, open, close, simulate, replay }: {
       const results: Result[] = [];
       const prior: Result[] = [];
       const failed: string[] = [];
+      let stopped: string | undefined;
       setProgress(0);
-      // One dashboard request at a time, only while this view is open.
+      // The outer signal stops the sequence. A week already in flight
+      // belongs to its own cache entry and may be shared by another view.
       async function load(w: number, previous: boolean) {
         signal.throwIfAborted();
         try {
           const batch = await client.fetchQuery({
             queryKey: ['completed', simulate, ids, w, previous], staleTime: 300_000, retry: false,
-            queryFn: async () => {
-              const d = await fetchDashboard({ week: w, scoresOnly: true, simulate, signal, previous });
-              if (d.globalError === 'auth' || d.leagues.some(c => c.error === 'auth')) throw new StopHistory('ESPN login expired');
-              if (d.leagues.some(c => c.error === 'rate_limited')) throw new StopHistory('ESPN request limit reached');
+            queryFn: async ({ signal: weekSignal }) => {
+              const d = await fetchDashboard({ week: w, scoresOnly: true, simulate, signal: weekSignal, previous });
+              const stop = d.globalError === 'auth' || d.leagues.some(c => c.error === 'auth') ? 'ESPN login expired'
+                : d.leagues.some(c => c.error === 'rate_limited') ? 'ESPN request limit reached' : undefined;
               const rows = completed(d.leagues, w);
               const partial = ids.some(id => {
                 const card = d.leagues.find(c => c.leagueId === id);
                 return !card?.matchup || card.stale || !!card.error || (!!card.matchup.opponent && !rows.some(r => r.id === id));
               });
-              return { rows, partial };
+              return { rows, partial, stop };
             },
           });
+          signal.throwIfAborted();
+          stopped = batch.stop;
           (previous ? prior : results).push(...batch.rows);
-          if (batch.partial) {
+          if (batch.partial || stopped) {
             client.removeQueries({ queryKey: ['completed', simulate, ids, w, previous], exact: true });
             failed.push(previous ? 'prior W' + w : 'W' + w);
           }
         } catch (err) {
-          if (signal.aborted || err instanceof LoginRequired || err instanceof SetupNeeded ||
-              err instanceof StopHistory) throw err;
+          if (signal.aborted || err instanceof LoginRequired || err instanceof SetupNeeded) throw err;
           failed.push(previous ? 'prior W' + w : 'W' + w);
         }
         setProgress(n => n + 1);
       }
-      for (let w = week - 1; w >= 1; w--) await load(w, false);
+      for (let w = week - 1; w >= 1 && !stopped; w--) await load(w, false);
       if (compare && !replay) {
-        for (let w = Math.min(week, 18); w >= 1; w--) await load(w, true);
+        for (let w = Math.min(week, 18); w >= 1 && !stopped; w--) await load(w, true);
       }
-      return { results, failed, prior };
+      return { results, failed, prior, stopped };
     },
   });
+  const warning = history.error?.message ?? history.data?.stopped;
   const rows = [...(history.data?.results ?? []), ...completed(cards, week)];
   const selected = rows.filter(r => !league || r.id === league);
   const weeks = Array.from({ length: week }, (_, i) => week - i);
@@ -88,8 +90,8 @@ export function Season({ cards, week, open, close, simulate, replay }: {
     <p className="muted">Fresh, completed scoring weeks only. Playoff rounds count once in the record. Byes and incomplete data are omitted. Gaps break streaks.</p>
     {history.isFetching && <p role="status">Loading history · {progress} / {week - 1 + (compare ? Math.min(week, 18) : 0)}</p>}
     {history.error instanceof LoginRequired ? <button className="btn" onClick={relogin}>Log in again</button>
-      : history.error ? <p role="alert">Incomplete history · {history.error.message} <button className="btn" onClick={() => history.refetch()}>Retry</button></p>
-      : !!history.data?.failed.length && <p role="alert">Missing or partial scores · {history.data.failed.join(', ')} <button className="btn" onClick={() => history.refetch()}>Retry</button></p>}
+      : warning ? <p role="alert">Incomplete history · {warning} <button className="btn" disabled={history.isFetching} onClick={() => history.refetch()}>Retry</button></p>
+      : !!history.data?.failed.length && <p role="alert">Missing or partial scores · {history.data.failed.join(', ')} <button className="btn" disabled={history.isFetching} onClick={() => history.refetch()}>Retry</button></p>}
     <div className="grid">
       <Totals rows={rows} name="All leagues" close={close} combined />
       {cards.map(c => <Totals key={c.leagueId} name={c.leagueName} rows={rows.filter(r => r.id === c.leagueId)} close={close} />)}

@@ -594,3 +594,57 @@ test('a replay clock outage keeps scores visible without enabling live alerts', 
   await expect(page.getByRole('button', { name: 'Home League matchup details' })).toBeVisible();
   await expect(page.getByText(/Game-day alerts/)).toHaveCount(0);
 });
+
+test('season comparison reuses an in-flight week when switching modes', async ({ page }) => {
+  let release!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  let requests = 0;
+  await page.route('**/api/dashboard*', async route => {
+    const params = new URL(route.request().url()).searchParams;
+    const week = Number(params.get('week')) || 2;
+    if (week === 1 && !params.has('season')) {
+      requests++;
+      await gate;
+    }
+    const m: Matchup = { ...live, scoringPeriodId: week, matchupWeeks: [week], status: 'final' };
+    await route.fulfill({ json: dashboard(week, [card(m)]) });
+  });
+  await page.goto('/#/season');
+  await expect.poll(() => requests).toBe(1);
+  await page.getByLabel('Compare previous season').check();
+  await expect(page.getByText(/Loading history .*\/ 3/)).toBeVisible();
+  release();
+  await expect(page.getByText(/2 matching league-weeks/)).toBeVisible();
+  await expect(page.getByRole('alert')).toHaveCount(0);
+  expect(requests).toBe(1);
+});
+
+test('season keeps completed weeks on rate limits and retries only missing history', async ({ page }) => {
+  const requests: number[] = [];
+  let limited = true;
+  await page.route('**/api/dashboard*', route => {
+    const week = Number(new URL(route.request().url()).searchParams.get('week')) || 4;
+    requests.push(week);
+    const m: Matchup = { ...live, scoringPeriodId: week, matchupWeeks: [week], status: 'final',
+      me: { ...live.me, pointsThisWeek: 25 } };
+    const c = limited && week === 2 ? card(m, { error: 'rate_limited', stale: true }) : card(m);
+    return route.fulfill({ json: dashboard(week, [c]) });
+  });
+  await page.goto('/#/season');
+  await expect(page.getByRole('alert')).toContainText('ESPN request limit reached');
+  const summary = page.locator('.insights article').first();
+  await expect(summary).toContainText('50.00 /');
+  expect(requests).toEqual([4, 3, 2]);
+  limited = false;
+  await page.getByRole('button', { name: 'Retry', exact: true }).click();
+  await expect(summary).toContainText('100.00 /');
+  expect(requests).toEqual([4, 3, 2, 2, 1]);
+});
+
+test('season shows its own empty state after an initial dashboard failure', async ({ page }) => {
+  await page.route('**/api/dashboard', route => route.fulfill({ status: 401, json: { error: 'unauthorized' } }));
+  await page.goto('/#/season');
+  await expect(page.getByText(/Your session ended/)).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Season', exact: true })).toBeVisible();
+  await expect(page.locator('.dashboard')).toHaveCount(0);
+});
