@@ -209,7 +209,8 @@ You don't need to say which team is yours, what the leagues are called, or how t
 
 ## Keeping it running
 
-- **Nothing to do week to week.** It follows the current week automatically, and it costs nothing while the app is closed.
+- **Weekly updates are automatic.** From September through January, the deployed Worker checks for games every two minutes, even when the app is closed. This uses part of your Cloudflare allowance. See [background score collection](SETUP.md#background-score-collection) to check or disable the schedule.
+- **Alerts are optional.** Open Game-day alerts and choose events and leagues. Device notifications require browser permission and can show scores on your lock screen. Keep the dashboard visible for live alerts. Closing the app stops notifications.
 - **New season:** it switches seasons on its own. If you join new leagues, edit `LEAGUE_IDS`.
 - **Getting updates:** when the original project adds features, open your copy on GitHub and click **Sync fork** → **Update branch**. Then go to **Actions** → **CI** → **Run workflow** to put the new version online (Part 5). Reopen the app to see it.
 - **Sharing:** this setup is for **one person**. To let someone else use it, they should follow this guide with their own accounts. Don't add other people to your "Only me" policy: everything shows *your* leagues and teams.

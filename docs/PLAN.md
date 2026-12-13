@@ -1,8 +1,12 @@
-# Fantasy Hub — Build Plan (v3.1)
+# Fantasy Hub — Build Plan (v3.2)
 
 A free web app / PWA that shows all of my fantasy football matchups (ESPN first, then Sleeper and Yahoo) on one screen, with live scores refreshed every 30–60 seconds, usable on iPad, phone and desktop.
 
-This plan is written to be handed to a Claude Code session. Claude Code: read the whole plan first, then start at **Phase 0**. Ask me for league IDs and credentials when you need them. Never commit them.
+## Current status · v3.2
+
+Phases 1–3 are implemented for ESPN. [PR #8](https://github.com/InvaderFry/sports-universal-viewer/pull/8) adds the game-day features tracked in §10. The checklists distinguish features in the branch from checks that still need a live game or deployed Worker. See the [feature guide](../README.md#game-day-features) and [deployment instructions](SETUP.md#background-score-collection).
+
+The sections below retain earlier design decisions for context. The current architecture uses Durable Objects, scheduled collection and foreground polling. Keep credentials in Worker secrets and local development files outside Git.
 
 **Current situation:** all 3 private ESPN leagues are under **one ESPN login**. A single `espn_s2` + `SWID` pair, stored as Worker secrets, covers everything for v1.
 
@@ -11,12 +15,12 @@ This plan is written to be handed to a Claude Code session. Claude Code: read th
 **Changes in v3.1 (Phase 0 results, 2026-11-29). Durable Objects become the snapshot service:**
 - **The Cache API cannot be used.** Cloudflare's docs say: "For Workers fronted by Cloudflare Access, the Cache API is not currently available." Every request was re-fetching and re-parsing ESPN data.
 - **CPU measured on the deployed Worker:** p50 was 1.5–6 ms, with spikes to 10–25 ms, so the 10 ms budget was borderline. Even 401 responses used 3–8 ms because of a 909 KB bundle. Taking zod out of the runtime cut the bundle to 136 KB and Worker startup from 13 ms to 1 ms. Zod now runs in tests only.
-- **Decision:** what §3.5 called the last mitigation becomes the Phase 1 design. There is **one `LeagueDO` per (user scope, provider, league)** and **one global `NflDO`**. Both are SQLite-backed, which Workers Free requires.
+- **Decision:** There is **one `LeagueDO` per (user scope, provider, league)** and **one global `NflDO`**. Both are SQLite-backed, which Workers Free requires.
   - The objects hold freshness, last-good and retry state in memory plus storage.
-  - They coalesce fetches across all devices globally, not per data center, so the §3.2 caveat no longer applies.
+  - They coalesce fetches across devices globally.
   - They do all ESPN parsing, under the DO CPU limit (30 s by default).
   - The front Worker only verifies the JWT, fans out over RPC with an 8 s timeout per league (falling back to the object's last-good data via `peek()`), and computes `nextPollAt`.
-  - The objects use no timers or alarms. They become eligible for hibernation 10 s after a request, so duration is billed only while a refresh is running. The estimate is about 200 of the 13,000 free GB-s per day. Free tier: 100k DO requests/day; our usage is a few thousand. 100k rows written/day; we write only on a successful refresh or a change in error state.
+  - The objects use no timers or alarms. The production Worker schedules collection separately. See §3.5 for usage estimates.
 - **ESPN request findings:** `mMatchupScore` + `mScoreboard` with `X-Fantasy-Filter` `{schedule: {filterMatchupPeriodIds, filterTeamIds:[myTeamId]}}` returns only my matchup. That's 476 KB → 90 KB on a 12-team league, and about 0.7 ms to parse. `mMatchupScore` alone leaves out `playerPoolEntry`. During games `totalPoints` stays at 0 and the live value is `totalPointsLive`. `mRoster` isn't needed.
 - **Playoff formats (all 3 leagues read):** two leagues have 6-team brackets with one-week rounds (weeks 15/16/17). One has a 4-team bracket with a one-week semifinal (week 15) and a **two-week final (weeks 16–17)**. ESPN reports that as `playoffMatchupPeriodLengthByRound {1:1, 2:2}` with `playoffMatchupPeriodLength: 0`. Still to confirm in week 17: whether `totalPointsLive` is already cumulative for the two-week final. Until then the adapter adds the prior week's `pointsByScoringPeriod` to the live week.
 - **Config and deploy:** league config is a `LEAGUES_JSON` secret, and `ACCESS_TEAM`/`ACCESS_AUD` are secrets too, so CI deploys can't overwrite them. The web app is embedded into the Worker (`scripts/gen-static.ts`) instead of using `[assets]`, because asset uploads can't pass through the Claude Code cloud session's auth proxy. `keep_vars = true` stops a deploy from deleting variables added in the dashboard.
@@ -32,23 +36,21 @@ This plan is written to be handed to a Claude Code session. Claude Code: read th
 |---|---|
 | R1 | Show every one of my matchups across platforms in one view: current margin, projected margin, starters left on each side. |
 | R2 | Detail view per matchup: both starting lineups side by side with live per-player points and NFL game status. |
-| R3 | Scores update every ≤ 60 s during live NFL games (target 30 s), including right after kickoff following an idle stretch. |
+| R3 | On a visible dashboard, target updates every ≤ 60 s during live NFL games (target 30 s), including right after kickoff following an idle stretch. |
 | R4 | Works on any device; installable as a PWA on iPad. |
 | R5 | **$0/month.** No always-on home computer. |
 | R6 | v1: my 3 private ESPN leagues (one ESPN login). Later: Sleeper, Yahoo, through the same adapter interface. |
 | R7 | **v1 is personal**, but the code keeps the seams that make multi-user easy later (see §2.5). |
-| R8 | Be polite to the platforms: no polling when no games are live; shared server-side caching where possible. |
+| R8 | Share cached snapshots, back off after failures and restrict scheduled fantasy refreshes to game windows (§3.2). |
 | R9 | One league failing never blocks the others. Each card shows its own "last updated" time. |
 
 ## 2. Key decisions (and why)
 
 1. **Use each platform's own scoring; don't recompute fantasy points.** Leagues use custom scoring, and my leagues differ from each other (e.g., half vs. full PPR).
 2. **Cloudflare Workers Free as the only backend.** Serverless, free, and on one origin: the Worker serves the PWA's static files and the API. A backend is required because private-league cookies can't be sent from the browser and must not be in client code.
-3. **On-demand refresh, not cron.** Data is fetched only when a client asks and the cached copy is older than the freshness TTL. When the app is closed, nothing is sent to ESPN.
-4. **Storage for v1: secrets + config + Cache API. No D1 yet.**
-   - Worker secrets: `ESPN_S2`, `ESPN_SWID`.
-   - Config (in `wrangler.toml` `[vars]` or a JSON file in the repo): the 3 league IDs, my team ID in each, display names, sort order, scoring label (e.g., "Half PPR").
-   - Live snapshots: Workers Cache API (see §3). KV is not used for live data, because its free tier allows only 1,000 writes per day.
+3. **Shared refreshes.** Visible dashboards follow the server’s next poll time. The production Worker also checks for games on a schedule. Both paths use the same freshness checks and retry state.
+4. **Storage.** Keep ESPN credentials and either `LEAGUE_IDS` or `LEAGUES_JSON` in Worker secrets. Each league’s Durable Object stores snapshots, retries, recent scoring events and weekly recaps. The global NFL object caches the scoreboard.
+
 5. **Personal now, multi-user later, without a rewrite.** v1 keeps these seams but none of the multi-user features:
    - All service functions take a `ctx: { userId, leagues, credsFor(provider) }`. In v1 it's built from config and secrets for the single allowed user.
    - Cache keys include a scope (`user:<id>` in v1).
@@ -67,6 +69,7 @@ This plan is written to be handed to a Claude Code session. Claude Code: read th
         ▼
  Cloudflare Worker  (Hono router, same origin, serves static assets)
    ├─ Auth: verify Access JWT → ctx (single allowed user in v1)
+   ├─ Scheduled event → check regular-season window → reuse owner snapshot service
    ├─ NFL game-state service (public ESPN NFL scoreboard, global cache)
    ├─ Snapshot service, per league, independently:
    │     fresh key  (TTL = freshness)     → return
@@ -78,38 +81,32 @@ This plan is written to be handed to a Claude Code session. Claude Code: read th
 ### 3.1 Freshness vs. retention (two separate things)
 - **Freshness TTL** (how soon we re-fetch): `LIVE_TTL = 30s` while any NFL game is in progress.
 - **Idle TTL, capped by the next kickoff:** when nothing is live, `ttl = min(15 min, secondsUntilNextKickoff)`, with a floor of 30 s. This avoids sitting on a 15-minute idle cache while a game starts. The same rule applies to the NFL game-state cache itself. Use kickoff times from the NFL scoreboard.
-- **Last-good retention** (how long we keep the last successful result to show during errors): a separate cache entry per league with a long TTL (e.g., 24 h), written on every successful fetch.
+- **Last-good retention.** Store the latest successful snapshot per league and period separately from its freshness deadline. Display its age when serving stale data.
+
 - **Error backoff per league:** 30 s → 60 s → 2 min → 5 min, tracked in that league's own retry-state entry (`failCount`, `nextRetryAt`; see §3.3). One league backing off doesn't affect the others.
 
-### 3.2 Caching is best effort in v1 (and that's OK)
-> **v3.1:** superseded. The Cache API isn't available behind Access, and per-league Durable Objects give global deduplication (see the v3.1 changes at the top).
+### 3.2 Background score collection
 
-- The Workers Cache API is **local to each Cloudflare data center**. My iPad and phone may hit different data centers and each trigger their own upstream fetch.
-- The in-memory "share one in-flight fetch" map only works **within one Worker isolate**.
-- With 1 user, 3 leagues and a couple of devices, the worst case is still only a few ESPN calls per minute, so this is acceptable. If it's ever needed, move to a single Durable Object per league for global deduplication (free tier).
+- The production Worker runs every two minutes from September through January UTC. It checks the cached NFL scoreboard when collection is enabled and owner configuration is complete. Local development and replay skip collection.
+- A fresh regular-season scoreboard qualifies when any game is live, a pregame kickoff is within 15 minutes either way, or a completed game kicked off within the last six hours. A stale scoreboard skips that run.
+- The scheduled handler refreshes only configured ESPN leagues for the scoreboard season. It calls the same owner-scoped league objects as the dashboard. Each object coalesces overlapping requests. No additional public route is needed.
+- Background updates can populate the feed and recap while browsers are closed. Events between observations may be combined or missed. Device alerts depend on an open page (§8).
 
 ### 3.3 Per-league isolation
 - **Every configured league always returns a `LeagueCard`**, even if it has never loaded successfully. The card's `matchup` is nullable, and the card carries its own `lastSuccessAt` (nullable), `stale`, `error`, and retry state. The UI renders a "Can't reach ESPN yet — retrying in 40 s" card for a league with no data, instead of dropping it.
 - Retry/backoff state is stored **separately from the last-good snapshot** (its own small cache entry per league), so it exists even before the first success.
-- **Every upstream request has a timeout** (`AbortSignal.timeout(6000)` to start; tune it in Phase 0). `/api/dashboard` uses `Promise.allSettled`, which waits for the slowest league. The timeout keeps one slow ESPN response from holding up the two healthy cards. A timed-out league returns its last-good data (or `matchup: null`) with `error: 'timeout'`.
+- **Every upstream request has a timeout.** The dashboard calls leagues concurrently with an eight-second budget per league and a six-second default upstream timeout. The timeout keeps one slow ESPN response from holding up the two healthy cards. A timed-out league returns its last-good data (or `matchup: null`) with `error: 'timeout'`.
 - An auth failure (401/403) is reported once at the top ("ESPN login expired — update the `ESPN_S2`/`ESPN_SWID` secrets"), because all leagues share the same credentials in v1.
 
 ### 3.4 Client behavior
 - **The server tells the client when to poll next.** Every `/api/dashboard` response includes `nextPollAt` = the earliest of: when any league's fresh cache entry expires (+1–2 s so the refetch lands after the expiry, + a small random offset), any league's `nextRetryAt`, and the next kickoff. Clamp it to 15 s minimum and 15 min maximum. The client schedules its next request for `nextPollAt` instead of using a fixed 30 s timer. This stops a client timer and a server cache from drifting apart and adding up to a full extra cycle of delay. It also means the client barely polls the Worker when no games are live.
 - Pause when the tab is hidden; refetch right away on focus or when the app comes back to the foreground.
-- **The service worker caches the app shell only, never `/api/*`** (`NetworkOnly` for API routes). Private league data is kept in memory only. If a "last snapshot while offline" feature is wanted later, it becomes an opt-in setting.
+- **The service worker caches the app shell only, never `/api/*`** (`NetworkOnly` for API routes). The browser keeps score snapshots in memory. It stores preferences locally, including pinned and muted league IDs. If a "last snapshot while offline" feature is wanted later, it becomes an opt-in setting.
 
 ### 3.5 Free-tier budget
-> **v3.1:** mitigations 1–3 are done, and 5 (parsing in a Durable Object) is now the base design. Mitigation 4 (per-league client requests) is unnecessary because the front Worker no longer parses.
- (1 user, 3 leagues, 2 devices, 12-hour Sunday)
-- Worker requests: about 2 devices × 2/min × 720 min ≈ 2,900/day (limit: 100,000/day).
-- ESPN calls: at most about 3 × 2/min × number of data centers involved. That's a few thousand per day; they count as subrequests, not Worker requests.
-- ⚠️ **CPU: 10 ms per invocation on Workers Free, covering the whole invocation:** JWT verification, parsing all three ESPN responses, and serializing the reply. Time spent waiting on network fetches doesn't count, but parsing three responses in one request does. Measured for one league in **Phase 0** and for all three, cold cache, in **Phase 1**. Mitigations, in order:
-  1. Lean ESPN views + `scoringPeriodId` + the `X-Fantasy-Filter` header.
-  2. Trim the JSON in the adapter.
-  3. Cache the JWKS (verification keys) across requests within an isolate.
-  4. **Per-league requests:** the client calls `/api/matchup/:provider/:leagueId` for each league in parallel instead of one `/api/dashboard`. Each invocation then gets its own 10 ms budget, and leagues are isolated automatically.
-  5. Move parsing to a Durable Object.
+- Two visible devices polling twice a minute for 12 hours produce about 2,880 dashboard requests. The seasonal schedule adds up to 720 invocations per UTC day, including idle days.
+- A scheduled invocation can read the global NFL object and contact each eligible league object. Freshness and backoff determine actual upstream traffic. These counts are estimates. Check production Worker and Durable Object requests, duration, CPU and storage writes against Cloudflare’s current free limits.
+- The front Worker handles authentication, fan-out and serialization. Durable Objects parse ESPN responses. Check cold-cache CPU with three leagues, including large recap histories. See [setup](SETUP.md#background-score-collection) to disable scheduled work.
 
 ## 4. Tech stack
 
@@ -120,7 +117,9 @@ This plan is written to be handed to a Claude Code session. Claude Code: read th
 
 ```
 /worker
-  src/index.ts            # Hono app, routes, static assets
+  src/worker.ts           # HTTP and scheduled handlers, embedded assets
+  src/background.ts       # game windows and scheduled collection
+  src/index.ts            # Hono app and league requests
   src/auth.ts             # verifyAccessJwt + getCurrentUser
   src/config.ts           # leagues config + ctx builder (v1: from vars/secrets)
   src/snapshot.ts         # freshness/last-good/backoff, per league
@@ -132,7 +131,11 @@ This plan is written to be handed to a Claude Code session. Claude Code: read th
 /web
   src/views/Overview.tsx
   src/views/Matchup.tsx
-  src/views/Rooting.tsx   # Phase 2
+  src/views/Rooting.tsx   # search, impact and exposure
+  src/views/ToWin.tsx     # scenario calculator
+  src/views/Recap.tsx     # margin history
+  src/forecast.ts         # experimental win estimates
+  src/alerts.ts           # event detection
 ```
 
 ## 5. Common data model
@@ -152,6 +155,8 @@ interface Dashboard {
   nextPollAt: string;                   // server-directed poll time (§3.4)
   globalError?: 'auth' | null;          // e.g. shared ESPN login expired
   leagues: LeagueCard[];                // exactly one per configured league, always
+  feed: FeedEvent[];
+  recaps: Record<string, MatchupRecap>; // keyed by league ID
 }
 
 interface LeagueCard {
@@ -230,7 +235,7 @@ interface Adapter {
 
 | Method | Path | Purpose |
 |---|---|---|
-| GET | `/api/dashboard?week=` | One `LeagueCard` per configured league (lineups included, so the detail view needs no extra round trip), plus `nextPollAt`. Defaults to the current NFL week. |
+| GET | `/api/dashboard?week=` | One `LeagueCard` per configured league (lineups included, so the detail view needs no extra round trip), plus scoring changes, weekly recaps and `nextPollAt`. Defaults to the current NFL week. |
 | GET | `/api/matchup/:provider/:leagueId?week=` | One matchup (used for deep links and detail refresh). |
 | GET | `/api/health` | Per league: last success, last error, fail count, next retry, cache age; NFL state; CPU timing notes. Same auth as everything else. |
 | GET | `/api/rooting?week=` | Phase 2. |
@@ -244,13 +249,16 @@ interface Adapter {
      - **Projected margin, styled distinctly** (smaller, muted, labeled "proj"): "Proj: lose by 3.1".
      - **Starters left:** "2 left vs. 1 left" (and how many are playing now).
    - League name, scoring label (e.g., "Half PPR"), and "updated 12 s ago". If the card is stale or erroring, the label turns amber or red and the last good data stays visible.
-   - **No win-probability bar** (the available data can't support that precision).
+   - Experimental win-chance bars use 4,096 repeatable simulations per eligible matchup. Missing projections, stale data and future playoff weeks can suppress estimates. The model assumes independent scoring and still needs historical calibration.
    - Sort by: closest current margin (default), closest projected margin, or league order.
    - A score that changes flashes green (me) or red (opponent) for a moment.
 2. **Matchup detail:** tap a card to see both starting lineups slot by slot (bench collapsed). Each player row: points, projection, NFL opponent, game clock / final, and possession and red-zone dots. Swipe between matchups.
 3. **PWA polish:** manifest, icons, full-screen on iPad, Screen Wake Lock toggle, dark mode. The offline cache holds the app shell only.
 
-No settings UI in v1. Configuration lives in the repo and in secrets.
+4. **Rooting** groups players by team or NFL game. Search by player, team abbreviation, position or league. Most important ranks the combined change in expected wins if a player scores six extra fantasy points in each eligible league. Exposure includes bench players and uses fresh leagues from the selected week.
+5. **To Win** distinguishes each side’s remaining projection and the score required to lead. What-if edits apply to one matchup and reset on leaving the view.
+6. **Plays and Recap** show current-week scoring changes and weekly lead changes. The interactive chart retains the last 120 observed margin changes in refresh order. Older recaps may lack a chart.
+7. **Game-day alerts** are opt-in per device. Choose leagues and events for lead changes, margins within five points, win-chance moves of at least ten percentage points, new lineup warnings and finals. Alerts compare live dashboard refreshes. Browser notifications require permission and can expose scores on a lock screen.
 
 ## 9. Testing and dev workflow
 
@@ -263,7 +271,7 @@ No settings UI in v1. Configuration lives in the repo and in secrets.
 
 ## 10. Phases and acceptance criteria
 
-### Phase 0 — Prove it with one league (do this first; small)
+### Phase 0 — One-league proof
 - [x] Minimal Worker deployed (not just `wrangler dev`) with secrets set, behind Access (my email only, JWT verified, Preview URLs off).
 - [x] Fetch **one** of my private leagues from the deployed Worker and return a bare matchup: both team totals plus starters with points. A plain HTML page is fine.
 - [ ] Record fixtures during a live game. (A public league was recorded and sanitized; private leagues still to do, since the recorder needs the cookies locally.)
@@ -271,11 +279,11 @@ No settings UI in v1. Configuration lives in the repo and in secrets.
 - [x] Check CPU time per request with `wrangler tail` and the dashboard metrics. If it's near or over 10 ms, apply the §3.5 mitigations before moving on.
 - [x] Read all 3 leagues' `mSettings` once and report each league's playoff format (start week, round length, number of teams), so the playoff logic is designed against real settings.
 - [x] Measure the upstream response time to set the request timeout. (58–300 ms observed; 6 s timeout kept.)
-- **Exit:** private access works from Cloudflare, the field mapping is confirmed, latency ≤ 60 s, CPU is within budget, playoff formats are known. If any of these fail, stop and report back before building further.
+- **Exit:** private access works from Cloudflare, the field mapping is confirmed, latency ≤ 60 s, CPU is within budget, playoff formats are known.
 
-### Phase 1 — Personal v1 (the finish line)
-- [ ] All 3 leagues from config; per-league snapshot service with freshness, last-good, backoff and a kickoff-capped idle TTL.
-- [ ] Overview cards (margin / projected margin / starters left / last updated) + matchup detail.
+### Phase 1 — Personal v1
+- [x] Support all 3 leagues from config, including per-league snapshot service with freshness, last-good, backoff and a kickoff-capped idle TTL.
+- [x] Overview cards (margin / projected margin / starters left / last updated) + matchup detail.
 - [ ] Installed as a PWA on iPad; the service worker never caches `/api/*`.
 - **Exit test:**
   1. Open on the iPad: all 3 current-week matchups at a glance; tap any card to see both starting lineups.
@@ -283,24 +291,36 @@ No settings UI in v1. Configuration lives in the repo and in secrets.
   3. Leave the app idle before a game window, then confirm updates start within about 60 s of kickoff.
   4. Force one league to fail (mock mode, or a bad league ID in a test config): that card shows its last successful update with a warning, and the other two keep refreshing. **Also test a league failing on its very first load** (it shows the "unavailable, retrying" card), and a league that **hangs** (the other two cards still arrive on time).
   5. **Latency:** measure from a visible score change on ESPN to the update showing on **both** the iPad and the phone. Target ≤ 60 s worst case, ~30–45 s typical.
-  6. **CPU, cold cache, deployed:** a `/api/dashboard` request that refreshes all 3 leagues at once (JWT verify + 3 parses + serialization) stays under 10 ms CPU. If it doesn't, switch to per-league requests (§3.5 step 4).
+  6. **CPU, cold cache, deployed:** a `/api/dashboard` request that refreshes all 3 leagues at once (JWT verification, RPC and serialization) stays under 10 ms CPU. If it exceeds the budget, profile response size and fan-out.
   7. **Playoffs:** a replayed playoff fixture shows the correct matchup and margin. If any league uses two-week rounds, week 2 shows the cumulative score and the current week's starters.
 
 ### Phase 2 — Cross-league rooting view (first upgrade)
 - [x] For every NFL player starting for me **or against me** in any league this week: the leagues where they help me and the leagues where they hurt me.
 - [x] Show **per-league impact, not just counts**, because scoring differs by league (half vs. full PPR): e.g., "Gibbs: +14.2 for you in League A, −15.7 against you in League C, net −1.5 so far."
 - [x] Sort by the most-swingy players still playing; filter to games in progress. *(v3.1: "swing" = Σ |signed projected points still to come| across leagues; filters: to play / live / both sides / all; a player who helps in one league and hurts in another is flagged "both sides". Computed client-side from the dashboard via the shared pure `buildRooting()`, so there are no extra upstream calls; `/api/rooting` serves the same thing.)*
-- [x] Player matching is easy for v1 (same provider, so ESPN player IDs line up). Cross-provider IDs come in Phase 3.
+- [x] Player matching is easy for v1 (same provider, so ESPN player IDs line up). Cross-provider IDs are deferred to Phase 4.
 
 ### Phase 3 — More polish
 - Big-play feed (point deltas between snapshots, grouped by player, with per-league effect); historical weeks; score-change animations; sort options.
 - *v3.1 status: done.*
-  - **Big-play feed:** each `LeagueDO` diffs every new snapshot against the previous one (`diffSnapshots`, starters only, so lineup swaps aren't plays) and keeps the last 80 per-player changes for the current scoring period in its storage. That works across devices and keeps building while the app is closed, with no extra upstream calls. `/api/dashboard` returns the leagues' events merged. The app's `groupFeed` joins the same player's change across leagues within 2 min into one play with per-league effect and net. Changes seen after a gap of more than 5 min are labeled "catch-up". The Plays tab has filters (big plays of 3+ points, all, my players, against me), and each overview card shows its league's last big play.
+  - **Big-play feed:** each `LeagueDO` diffs every new snapshot against the previous one (`diffSnapshots`, starters only, so lineup swaps aren't plays) and keeps the last 80 per-player changes for the current scoring period in its storage. Both scheduled and foreground refreshes can add events. The dashboard returns up to 40 per league. `/api/dashboard` returns the leagues' events merged. The app's `groupFeed` joins the same player's change across leagues within 2 min into one play with per-league effect and net. Changes seen after a gap of more than 5 min are labeled "catch-up". The Plays tab has filters (big plays of 3+ points, all, my players, against me), and each overview card shows its league's last big play.
   - **Historical weeks:** a week picker in the header. Past weeks go through the same per-week Durable Object snapshots; a finished past week is cached for 6 h.
   - **Score-change animations:** "+6.1"-style badges on team scores and player rows, plus the existing card flash (both respect reduced-motion).
   - **Sort options:** overview (closest now, closest projected, league order) and rooting (swing, net, kickoff).
 
-### Phase 4 — Sleeper, then Yahoo
+### Phase 3 follow-up — ESPN game-day features (PR #8)
+
+- [x] Weekly records, live margins within five points, Game to Watch, lineup checks, league pinning and TV mode.
+- [x] Overtime estimates, To Win breakdowns, what-if calculator and experimental win chances.
+- [x] Rooting search, win impact, player exposure and interactive recap history.
+- [x] Seasonal background collection and opt-in alerts while the page is open.
+- [ ] Validate live ESPN clock and score accuracy, deployed cron usage, notification permissions and fullscreen behavior on physical devices. Compare win estimates with historical outcomes.
+- [ ] Remaining ideas include closed-app web push, NFL play descriptions, historical play browsing, season analytics, weekly reports, replay rewind that rebuilds history and dashboard customization.
+
+### Phase 4 — Additional providers (deferred by owner)
+
+Keep ESPN as the only active provider until the owner is ready for these integrations.
+
 - **Sleeper:** official read-only API, no auth, stay under 1,000 calls per minute. Endpoints: `/v1/state/nfl`, `/v1/user/{username}`, `/v1/user/{id}/leagues/nfl/{season}`, `/v1/league/{id}/rosters|users|matchups/{week}`. Player DB (`/v1/players/nfl`, about 5 MB, fetch at most once a day; keep only needed fields). It includes cross-platform IDs (e.g., `espn_id`, `yahoo_id`) for cross-provider rooting.
 - **Yahoo:** register a developer app; OAuth2 in the Worker; refresh tokens stored as secrets (single user) or encrypted in D1 (multi-user).
 
@@ -309,7 +329,7 @@ No settings UI in v1. Configuration lives in the repo and in secrets.
 - [ ] Settings / onboarding UI: paste ESPN cookies → `listLeagues` → pick leagues and my team; unlink-and-delete.
 - [ ] Add users to the Access policy; `getCurrentUser` maps the verified email to `users`.
 - [ ] League-scoped shared cache for users in the same league (after checking membership); consider Durable Objects for global deduplication.
-- [ ] Optional web push for close games, via a cron trigger for users who opted in.
+- [ ] If web push expands to multiple users, isolate subscriptions and preferences per account.
 
 ## 11. Risks
 
@@ -317,15 +337,12 @@ No settings UI in v1. Configuration lives in the repo and in secrets.
 |---|---|
 | ESPN changes the unofficial API or its URL | Fixture-based tests, typed `parse` error, per-league isolation; watch `cwendt94/espn-api` on GitHub. |
 | ESPN session values expire or change on logout | `auth` error → one global banner → update the two secrets (`wrangler secret put`). |
-| ESPN throttles or blocks requests | 30 s minimum freshness, idle TTL, per-league backoff, no polling when the app is closed. |
-| 10 ms CPU limit | Measured in Phase 0; lean views and filtering; Durable Object fallback. |
+| ESPN throttles or blocks requests | Share cached snapshots, apply per-league backoff and limit scheduled collection to game windows. |
+| 10 ms CPU limit | Filter upstream responses and parse them in Durable Objects. |
 | Data exposed through an unprotected hostname | JWT verified in the Worker, Access on workers.dev, Preview URLs disabled, `/api/*` never cached offline. |
-| Duplicate upstream fetches (cache per data center, coalescing per isolate) | Accepted as best effort for v1; Durable Object per league if it becomes a problem. |
+| Overlapping scheduled and client requests | Share in-flight requests in each league’s Durable Object. |
 | Score mismatch vs. the official app | Always show platform-reported points. |
 
-## 12. Notes for the Claude Code session
+## 12. Development constraints
 
-- Ask me for: one league ID to start (Phase 0), then all 3 league IDs and my team ID in each (or derive the team ID once from the fixture and confirm with me); my Cloudflare account / Zero Trust team name; my email for Access. **I'll set `ESPN_S2` and `ESPN_SWID` myself** with `wrangler secret put` and in `.dev.vars`.
-- **Phase 0 is a gate:** report the results (field mapping, latency, CPU) before building Phase 1.
-- Keep adapters pure (raw JSON + context → common model).
-- No paid services, nothing that needs an always-on machine, no D1 or settings UI before Phase 5.
+Keep adapters pure and credentials out of Git. Target the free tier without an always-on home machine. Account linking, multi-user settings and D1 remain deferred.

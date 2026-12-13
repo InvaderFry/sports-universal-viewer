@@ -1,9 +1,9 @@
 # Fantasy Hub
 
 All of my fantasy football matchups (ESPN first, then Sleeper and Yahoo) on one screen, with live scores.
-It runs on Cloudflare Workers Free with Durable Objects, behind Cloudflare Access. The build plan is [docs/PLAN.md](docs/PLAN.md) (v3.1).
+It runs on Cloudflare Workers Free with Durable Objects, behind Cloudflare Access. The build plan is [docs/PLAN.md](docs/PLAN.md) (v3.2).
 
-**Status: Phases 1–3 done** (personal v1, cross-league rooting view, big-play feed, historical weeks). The front Worker verifies the Access JWT. One Durable Object per league holds its snapshot, last-good result, backoff state, and weekly recap history. The React PWA includes matchup details, a To Win view, and game-day recaps. **Setting it up?** Follow the click-by-click [setup guide](docs/SETUP-GUIDE.md). The [developer guide](docs/SETUP.md) covers local tooling.
+**Phases 1–3 implemented for ESPN** (personal v1, cross-league rooting view, big-play feed, historical weeks). The front Worker verifies the Access JWT. One Durable Object per league holds its snapshot, last-good result, backoff state, and weekly recap history. The React PWA includes matchup details, a To Win view, and game-day recaps. **Setting it up?** Follow the click-by-click [setup guide](docs/SETUP-GUIDE.md). The [developer guide](docs/SETUP.md) covers local tooling.
 
 ```
 worker/
