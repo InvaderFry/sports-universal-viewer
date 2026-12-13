@@ -61,7 +61,7 @@ A browser Web Worker simulates 4,096 outcomes per fresh matchup and counts outri
 
 If the browser blocks the Web Worker or it takes over one second, the dashboard still displays scores without estimates for that refresh. These estimates have not been calibrated on historical results. They omit correlations between teammates, game scripts and most negative scoring events. Results can differ from ESPN team projections. Stale or incomplete inputs, future playoff weeks and completed games suppress estimates. See [forecast.ts](web/src/forecast.ts) for the assumptions.
 
-**Season → Forecast check** scores these estimates on finished matchups, using compact snapshots each league object saves before kickoff and at about 25%, 50% and 75% of starter game time. It compares them with a baseline from ESPN's projected margin, by stage and by probability band. See [saved forecast snapshots](docs/SETUP.md#saved-forecast-snapshots-no-recording-needed).
+**Season → Forecast check** scores these estimates on finished matchups, using compact snapshots each league object saves before kickoff and at about 25%, 50% and 75% of starter game time. It compares them with a baseline from ESPN's projected margin, by stage and by probability band. Filter the bands by forecast stage without another request. Each band shows the mean predicted chance and actual win rate. The report flags unavailable leagues and clears when you change the Explore filter. See [saved forecast snapshots](docs/SETUP.md#saved-forecast-snapshots-no-recording-needed).
 
 Run `pnpm --filter worker exec tsx scripts/backtest.ts` for a local forecast check. The bundled fixtures have no resolved forecast pairs. See [replay setup](docs/SETUP.md#replay-a-recorded-game-day) for the scoring method.
 

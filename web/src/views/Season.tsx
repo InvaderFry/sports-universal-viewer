@@ -133,7 +133,7 @@ export function Season({ cards, week, open, close, simulate, replay }: {
         <p className="muted">Starts across selected leagues · total points</p>
         {contributions(selected).map((p, i) => <div key={i} className="metric"><span>{p.name} · {p.appearances}</span><b>{pts(p.points)}</b></div>)}
       </article>
-      {!replay && <ForecastCheck league={league} />}
+      {!replay && <ForecastCheck key={league} league={league} />}
     </div>
   </section>;
 }
