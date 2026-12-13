@@ -1,3 +1,5 @@
+import { useContext } from 'react';
+import { Preferences } from '../preferences';
 import { ExposurePanel } from '../components/ExposurePanel';
 import { importance, type WinImpact } from '../importance';
 import { useMemo, useState } from 'react';
@@ -86,7 +88,7 @@ function Row({ p, showWeek, impact }: {
         <div className="rt-recommend">
           <b className={impact.total > 0.005 ? 'up' : impact.total < -0.005 ? 'down' : ''}>
             {impact.total > 0.005 ? 'Root for' : impact.total < -0.005 ? 'Root against' : 'Little net change'}
-          </b> · {impact.total > 0 ? '+' : ''}{impact.total.toFixed(2)} expected wins
+          </b> · {impact.total > 0 ? '+' : ''}{impact.total.toFixed(2)} {impact.weighted ? 'weighted expected wins' : 'expected wins'}
           {impact.effects.size < p.impacts.length && <span className="fresh-warn"> · partial estimate</span>}
         </div>
       )}
@@ -109,7 +111,8 @@ export function RootingView({ cards, week, currentWeek }: { cards: LeagueCard[];
   const [sort, setSort] = useStoredState<RootingSort | 'importance'>('rooting-sort', 'swing');
   const rooting = useMemo(() => buildRooting(cards, week), [cards, week]);
   const [query, setQuery] = useState('');
-  const impacts = useMemo(() => sort === 'importance' ? importance(cards, rooting.players) : undefined, [cards, rooting, sort]);
+  const { weights } = useContext(Preferences);
+  const impacts = useMemo(() => sort === 'importance' ? importance(cards, rooting.players, weights) : undefined, [cards, rooting, sort, weights]);
   const shown = useMemo(() => {
     const term = query.trim().toLowerCase();
     const players = filterRooting(rooting.players, filter).filter(p =>
@@ -159,7 +162,7 @@ export function RootingView({ cards, week, currentWeek }: { cards: LeagueCard[];
       </div>
       {impacts && <p className="muted rt-summary">
         If a player scores 6 extra fantasy points in each league, how much do your win chances change?
-        Each league shows percentage points (pp). A player starting on both sides of the same matchup cancels out. Players are ranked by the size of the combined change in expected wins.
+        Each league shows percentage points (pp). A player starting on both sides of the same matchup cancels out. Players are ranked by the size of the combined change in expected wins using your league importance settings.
         These estimates are experimental. Players without estimates appear last.
       </p>}
       {shown.length === 0 ? (

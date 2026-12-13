@@ -392,3 +392,9 @@ select, .btn {
 .week-result button { min-height: 44px; }
 .trend { background: var(--accent); height: 5px; border-radius: 4px; }
 .trend.against { background: var(--muted); margin: 3px 0 7px; }
+.dashboard { display: grid; gap: 14px; grid-template-columns: minmax(0, 1fr); }
+.dashboard .week-summary, .dashboard .watch { margin: 0; }
+.dashboard .watch { border: 1px solid var(--line); border-radius: var(--radius); padding: 10px 14px; background: var(--surface); }
+.compact .card { min-height: 0; padding: 9px 12px; gap: 2px; }
+.customize .metric { align-items: center; }
+.customize .metric button { min-width: 44px; min-height: 44px; margin: 2px; }

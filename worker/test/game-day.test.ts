@@ -269,3 +269,21 @@ it('reconstructs bounded replay feeds and recaps identically on rewind and big-p
   expect(seek('previous').status).toBe(200);
   expect(view()).toEqual(after);
 });
+
+it('applies league weights only to combined importance and uses the selected close threshold', async () => {
+  const { importance } = await import('../../web/src/importance');
+  const a = card(matchup(12), { estimate: { gain: 0.1, loss: -0.1, win: 0.5 } });
+  const players = buildRooting([a]).players;
+  const impact = importance([a], players, { '1': 3 }).get(players[0])!;
+  expect(impact.total).toBeCloseTo(0.3);
+  expect([...impact.effects.values()]).toEqual([0.1]);
+  expect(changes(a, card(matchup(8)), 12, new Set(['close']), 10)).toEqual(['Within 10 points']);
+});
+
+it('tracks the analytic one-event probability for a tied matchup with a single active starter', () => {
+  // At halftime a 3.6 point QB projection leaves mean 1.8, or one
+  // expected burst. The small rounding threshold costs <0.2 percentage points.
+  const m = structuredClone(matchup(0));
+  m.me.starters[0].projected = 3.6;
+  expect(Math.abs(forecast(card(m))!.win - (1 - Math.exp(-1)))).toBeLessThan(0.03);
+});

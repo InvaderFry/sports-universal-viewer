@@ -1,3 +1,4 @@
+import { Customize, Preferences, usePreferences } from './preferences';
 import { Season } from './views/Season';
 import { Alerts } from './components/Alerts';
 import { useEffect, useMemo, useState } from 'react';
@@ -27,6 +28,7 @@ const replayClock = (iso: string) =>
   new Date(iso).toLocaleTimeString('en-US', { timeZone: 'America/New_York', weekday: 'short', hour: 'numeric', minute: '2-digit' }) + ' ET';
 
 export function App() {
+  const prefs = usePreferences();
   const now = useNow();
   const hash = useHashRoute();
   const [sort, setSort] = useStoredState<SortKey>('sort', 'margin');
@@ -101,6 +103,7 @@ export function App() {
   );
 
   return (
+    <Preferences.Provider value={prefs.value}>
     <div className={tv.active ? "app tv" : "app"}>
       <header className="top">
         <div className="brand">
@@ -197,6 +200,7 @@ export function App() {
         <Alerts key={alertWeek} cards={cards} week={alertWeek} />
       ) : null}
 
+      {view === 'overview' && <Customize cards={cards} save={prefs.save} />}
       <main aria-busy={q.isPending || q.isPlaceholderData}>
         {q.isPending || q.isPlaceholderData ? (
           <div className="grid" role="status" aria-label="Loading matchups">
@@ -205,7 +209,7 @@ export function App() {
             ))}
           </div>
         ) : view === 'season' && shownWeek ? (
-          <Season cards={cards} week={shownWeek} simulate={SIMULATE} close={5} open={w => {
+          <Season cards={cards} week={shownWeek} simulate={SIMULATE} close={prefs.value.close} open={w => {
             setWeek(w === currentWeek ? undefined : w);
             window.location.hash = '#/recap';
           }} />
@@ -234,5 +238,6 @@ export function App() {
         )}
       </main>
     </div>
+    </Preferences.Provider>
   );
 }

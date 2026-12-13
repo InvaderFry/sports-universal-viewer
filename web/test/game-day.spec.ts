@@ -523,3 +523,20 @@ test('season loads weeks on demand, counts a playoff once and links to reports a
   await page.getByRole('link', { name: 'Plays' }).click();
   await expect(page.getByText('Archived player')).toBeVisible();
 });
+
+test('persists section order, importance, density and the shared close threshold', async ({ page }) => {
+  await page.route('**/api/dashboard', route => route.fulfill({ json: dashboard(12, [card({ ...live, margin: 7 })]) }));
+  await page.goto('/');
+  await page.getByText('Customize dashboard').click();
+  await page.getByLabel('Close game').selectOption('10');
+  await page.getByLabel('Compact cards').check();
+  await page.locator('.customize').getByLabel('Home League').selectOption('2');
+  for (let i = 0; i < 2; i++) await page.getByRole('button', { name: 'Move Matchups up' }).click();
+  await page.reload();
+  await expect(page.locator('.dashboard > :first-child')).toHaveClass(/compact/);
+  await expect(page.locator('.week-summary')).toContainText('Within 10 live1');
+  await page.getByText('Customize dashboard').click();
+  await expect(page.locator('.customize').getByLabel('Home League')).toHaveValue('2');
+  await page.getByText('Restore dashboard defaults').click();
+  await expect(page.locator('.week-summary')).toContainText('Within 5 live0');
+});

@@ -1,3 +1,6 @@
+import { useContext } from 'react';
+import { Preferences } from '../preferences';
+import { GameToWatch } from './GameToWatch';
 import { WinChance } from '../components/WinChance';
 import { WeekSummary } from './WeekSummary';
 import type { LeagueCard } from '../types';
@@ -104,14 +107,15 @@ export function MatchupCard({ card, pinned, now, onOpen, week, plays = [] }: { c
 }
 
 export function Overview({ cards, now, pinned, onOpen, plays, week }: { cards: LeagueCard[]; now: number; pinned: ReadonlySet<string>; onOpen: (leagueId: string) => void; plays: FeedPlay[]; week?: number }) {
-  return (
-    <>
-      {week && <WeekSummary cards={cards} week={week} />}
-      <div className="grid">
+  const { order, compact } = useContext(Preferences);
+  const sections = {
+    summary: week && <WeekSummary key="summary" cards={cards} week={week} />,
+    games: week && <GameToWatch key="games" cards={cards} week={week} />,
+    cards: <div key="cards" className={compact ? 'grid compact' : 'grid'}>
         {cards.map((c) => (
           <MatchupCard key={`${c.leagueId}:${c.matchup?.scoringPeriodId ?? ''}`} card={c} pinned={pinned.has(c.leagueId)} now={now} plays={plays} week={week} onOpen={() => onOpen(c.leagueId)} />
         ))}
-      </div>
-    </>
-  );
+      </div>,
+  };
+  return <div className="dashboard">{order.map(key => sections[key])}</div>;
 }

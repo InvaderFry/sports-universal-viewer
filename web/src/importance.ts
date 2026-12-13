@@ -1,9 +1,9 @@
 import type { RootingImpact, RootingPlayer } from '../../worker/src/rooting';
 import type { LeagueCard } from './types';
 
-export interface WinImpact { total: number; effects: Map<RootingImpact, number> }
+export interface WinImpact { total: number; weighted: boolean; effects: Map<RootingImpact, number> }
 
-export function importance(cards: LeagueCard[], players: RootingPlayer[]) {
+export function importance(cards: LeagueCard[], players: RootingPlayer[], weights: Record<string, number> = {}) {
   const byLeague = new Map(cards.map(c => [c.leagueId, c]));
   const result = new Map<RootingPlayer, WinImpact>();
   for (const player of players) {
@@ -16,6 +16,7 @@ export function importance(cards: LeagueCard[], players: RootingPlayer[]) {
       sides.set(i.leagueId, (sides.get(i.leagueId) ?? 0) + (i.side === 'me' ? 1 : -1));
     }
     let total = 0;
+    let weighted = false;
     for (const impact of player.impacts) {
       const card = byLeague.get(impact.leagueId);
       if (card?.matchup?.scoringPeriodId !== player.scoringPeriodId) continue;
@@ -26,10 +27,12 @@ export function importance(cards: LeagueCard[], players: RootingPlayer[]) {
       const model = card.stale ? undefined : card.estimate;
       if (!model) continue;
       const effect = impact.side === 'me' ? model.gain : model.loss;
-      total += effect;
+      const weight = weights[impact.leagueId] ?? 1;
+      weighted ||= weight !== 1;
+      total += effect * weight;
       effects.set(impact, effect);
     }
-    if (effects.size) result.set(player, { total, effects });
+    if (effects.size) result.set(player, { total, weighted, effects });
   }
   return result;
 }
