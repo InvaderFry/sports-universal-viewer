@@ -362,3 +362,24 @@ test('league pins survive reload and determine matchup navigation order', async 
   await page.getByRole('button', { name: 'Previous matchup' }).click();
   await expect(page.locator('.detail-head')).toContainText('Home League');
 });
+
+test('alerts compare fresh snapshots once, respect muted leagues and persist settings', async ({ page }) => {
+  let margin = -8;
+  await page.route('**/api/dashboard', route => {
+    const m = { ...live, margin, status: 'live' as const };
+    return route.fulfill({ json: dashboard(12, [card(m), card(m, { leagueId: '2', leagueName: 'Office' })]) });
+  });
+  await page.goto('/');
+  await page.getByText('Game-day alerts · Off').click();
+  await page.getByLabel('Enable alerts').check();
+  await page.getByRole('checkbox', { name: 'Office' }).uncheck();
+  await page.reload();
+  await expect(page.getByText('Game-day alerts · In app')).toBeVisible();
+  await expect(page.locator('.alert-list')).toHaveCount(0);
+  margin = 2;
+  await page.getByRole('button', { name: 'Refresh now' }).click();
+  await expect(page.locator('.alert-list a')).toHaveText(['Home League · You took the lead by 2.00']);
+  await page.getByRole('button', { name: 'Dismiss alerts' }).click();
+  await page.getByRole('button', { name: 'Refresh now' }).click();
+  await expect(page.locator('.alert-list')).toHaveCount(0);
+});

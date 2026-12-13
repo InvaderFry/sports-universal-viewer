@@ -1,3 +1,4 @@
+import { changes } from '../../web/src/alerts';
 import { forecast } from '../../web/src/forecast';
 import { describe, expect, it } from 'vitest';
 import type { LeagueCard, LeagueConfig, Matchup, NflState, PlayerSlot } from '../src/adapters/types';
@@ -197,4 +198,29 @@ it('retains the last 120 margin changes and starts fresh for a new week', () => 
   expect(history!.recentChanges!.at(-1)?.to).toBe(125);
   expect(updateRecap(matchup(125), matchup(125), history, nfl.fetchedAt)).toBe(history);
   expect(updateRecap(matchup(125), matchup(1, 13), history, nfl.fetchedAt)).toBeUndefined();
+});
+
+describe('game-day alerts', () => {
+  const enabled = new Set(['lead', 'close', 'odds', 'final', 'lineup']);
+  it('combines enabled events and sends just the result at full time', () => {
+    const before = card(matchup(-25));
+    const after = card(matchup(2));
+    expect(changes(before, after, 12, enabled)).toEqual([
+      'You took the lead by 2.00', 'Within 5 points', expect.stringContaining('Est. win chance'),
+    ]);
+    expect(changes(before, after, 12, new Set(['close']))).toEqual(['Within 5 points']);
+    expect(changes(before, card(matchup(2, 12, 'final')), 12, enabled)).toEqual(['Win · 52.00 – 50.00']);
+  });
+
+  it('suppresses stale scores, rollover, changed opponents and repeated warnings', () => {
+    const before = card(matchup(-6));
+    const m = matchup(3);
+    m.me.starters = [{ ...player, game: { ...player.game!, state: 'pre' }, player: { ...player.player!, injuryStatus: 'OUT' } }];
+    expect(changes(before, card(m), 12, enabled).join()).toContain('My QB · out');
+    expect(changes(card(m), card(m), 12, enabled)).toEqual([]);
+    expect(changes(before, card(m, { stale: true }), 12, enabled)).toEqual([]);
+    expect(changes(before, card(m), 13, enabled)).toEqual([]);
+    m.opponent!.teamId = '3';
+    expect(changes(before, card(m), 12, enabled)).toEqual([]);
+  });
 });

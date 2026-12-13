@@ -73,3 +73,9 @@ These estimates have not been calibrated on historical results. They omit correl
 Deploying the included Wrangler configuration schedules a check every two minutes from September through January (UTC). The production Worker checks the cached NFL scoreboard even when the dashboard is closed. It refreshes configured current-season ESPN leagues during regular-season games, starting up to 15 minutes before kickoff and including final checks through six hours after kickoff. Live games always qualify. The existing league cache, upstream backoff and owner storage are shared with dashboard requests.
 
 This adds scheduled Worker and Durable Object usage and can increase ESPN requests. Set `BACKGROUND_SCORES = "false"` in `worker/wrangler.toml` before deploying to skip collection. Remove the cron entry as well to stop scheduled invocations. Local replay and incomplete production configurations skip collection. Changes between snapshots may still be combined or missed.
+
+## Game-day alerts
+
+Open **Game-day alerts** and check **Enable alerts**. Choose leagues and events on each device. Alerts appear inside the app by default. The separate device notification button requests browser permission and can show scores on the lock screen. Preferences stay in local storage. Alert history lasts only for the current session and is cleared when leaving the live week.
+
+Alerts compare consecutive live dashboard updates while the page is open. The initial snapshot, historical weeks, simulation, replay and stale results do not generate alerts. Background collection records scores while the app is closed, but it does not send web push notifications. Browser polling pauses while hidden.

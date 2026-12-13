@@ -1,3 +1,4 @@
+import { Alerts } from './components/Alerts';
 import { useEffect, useMemo, useState } from 'react';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { fetchDashboard, LoginRequired, relogin, SetupNeeded } from './api';
@@ -184,6 +185,10 @@ export function App() {
       {q.error && !(q.error instanceof LoginRequired) && !(q.error instanceof SetupNeeded) && (
         <div className="banner banner-warn">Can't reach the server ({String((q.error as Error).message)}). Showing the last data, retrying.</div>
       )}
+
+      {!pastWeek && !SIMULATE && !q.isPlaceholderData && !q.data?.replay && q.data?.nflWeek && !q.isError ? (
+        <Alerts key={q.data.nflWeek} cards={cards} week={q.data.nflWeek} />
+      ) : null}
 
       <main aria-busy={q.isPending || q.isPlaceholderData}>
         {q.isPending || q.isPlaceholderData ? (

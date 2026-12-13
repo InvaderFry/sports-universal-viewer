@@ -348,3 +348,10 @@ select, .btn {
 .lineup-check { margin-top: 10px; border-left: 3px solid var(--warn); padding-left: 10px; font-size: 14px; color: var(--text); }
 .lineup-check a { color: var(--warn); font-weight: 600; }
 .lineup-check ul { margin: 4px 0; padding-left: 18px; }
+.alerts { margin-bottom: 12px; font-size: 14px; }
+.alerts summary { cursor: pointer; color: var(--muted); padding: 6px 0; }
+.alerts label { display: block; padding: 6px 0; cursor: pointer; }
+.alert-options { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr)); gap: 10px; margin: 10px 0; }
+.alert-options fieldset { min-width: 0; overflow-wrap: anywhere; border: 1px solid var(--line); border-radius: 8px; }
+.alert-list { background: var(--surface); padding: 12px; border-left: 3px solid var(--accent); }
+.alert-list a { display: block; color: var(--text); padding-bottom: 10px; }
