@@ -1,7 +1,7 @@
 # Fantasy Hub
 
-All of my fantasy football matchups (ESPN first, then Sleeper and Yahoo) on one screen, with live scores.
-It runs on Cloudflare Workers Free with Durable Objects, behind Cloudflare Access. The build plan is [docs/PLAN.md](docs/PLAN.md) (v3.2).
+All of my fantasy football matchups (ESPN only) on one screen, with live scores.
+It runs on Cloudflare Workers Free with Durable Objects, behind Cloudflare Access. The build plan is [docs/PLAN.md](docs/PLAN.md) (v3.3).
 
 **Phases 1–3 implemented for ESPN** (personal v1, cross-league rooting view, big-play feed, historical weeks). The front Worker verifies the Access JWT. One Durable Object per league holds its snapshot, last-good result, backoff state, and weekly recap history. The React PWA includes matchup details, a To Win view, and game-day recaps. **Setting it up?** Follow the click-by-click [setup guide](docs/SETUP-GUIDE.md). The [developer guide](docs/SETUP.md) covers local tooling.
 
@@ -27,12 +27,22 @@ web/
   src/views/Rooting.tsx   who to root for/against across leagues (uses worker/src/rooting.ts)
 ```
 
+## Season and weekly reports
+
+- **Season** shows combined and individual W–L–T records, close results, points for and against, highs, lows, consistency, winning streaks and starter contributions. Select a league to filter the weekly bars and player list. Choose a week to open its report. The week picker sets the end of the period.
+- **Compare previous season** looks up the preceding year for the same league IDs and compares only matching completed league-weeks. ESPN must identify the owner in both years. Scoring rules and playoff schedules can differ.
+- **Recap** includes a week report with actual starter highs and lows, regular bench points, the strongest single same-position bench alternative and signed starter impact across leagues. Bench comparisons cannot verify lock times. They exclude IR and do not optimize FLEX. Player totals reflect each league's scoring rules.
+- **Plays** shows the last 40 saved starter changes per league after a live week rolls over. Gaps in collection and older discarded plays cannot be reconstructed. The events describe changes between observations, which can include corrections.
+- **Customize dashboard** reorders summary, recommendation and matchup sections. Compact cards, close margins (default 5 points) and league weights persist on this device. The threshold applies to live counts, close alerts, Game to watch and season records. Weights affect recommendations and combined Rooting impact. Per-league probabilities and actual scores stay unchanged.
+
+Season history requests one week at a time on demand. Summary data stays in browser memory. Stale results, byes and unfinished scoring periods are omitted. A two-week playoff contributes two weekly scores and one result. The record uses the sign of the final margin, including ties at zero, without league-specific tiebreakers. Streaks break at missing weeks. Standard deviation uses the population of included league-week scores.
+
 ## Game-day features
 
 - **TV** requests fullscreen and enlarges scores on wide displays. Use **Exit TV** or Escape to return. If the browser blocks fullscreen, the larger layout still works in the current window.
 - **Player exposure** in Rooting shows which players you roster, start and face across leagues. Expand a player to see the league names. The rostered percentage includes bench players and uses only fresh leagues for the selected week.
 
-- **Matchups** shows weekly records, live matchups within five points, and a game to watch. Expand the pick to see who plays for each side. Open a matchup and choose **Pin league** to move it ahead of other leagues on this device. The selected sort applies within each group.
+- **Matchups** shows weekly records, live matchups within your close margin, and a game to watch. Expand the pick to see who plays for each side. Open a matchup and choose **Pin league** to move it ahead of other leagues on this device. The selected sort applies within each group.
 - **Check lineup** flags empty starter entries supplied by ESPN, missing scheduled games and pregame injury concerns. These warnings appear on refresh and link to the affected matchup. ESPN may omit empty slots entirely.
 - **To Win** separates remaining production by side. Open **What if?** to edit the remaining points per player for that matchup. Edits reset when you leave the view. Unedited estimates and scores continue updating.
 - **Rooting** supports search by name, position, team abbreviation or league. Choose **Most important** to rank players by how much six additional fantasy points in each affected league would change your combined expected wins. A gain of 12 percentage points in one league and a loss of 4 in another sum to +0.08 expected wins. If a player starts on both sides of one matchup, adding six points to each side leaves that margin unchanged. A partial estimate excludes leagues without usable estimates.
@@ -43,6 +53,8 @@ web/
 A browser Web Worker simulates 4,096 outcomes per fresh matchup and counts outright wins. Each remaining player's projection is scaled by the game clock. The model draws an independent Poisson number of scoring events with exponentially distributed sizes. Position sets the typical size, and the event rate preserves the remaining mean. A live defense uses the difference between its projection and points so far. Stable player seeds keep repeated calculations consistent.
 
 If the browser blocks the Web Worker or it takes over one second, the dashboard still displays scores without estimates for that refresh. These estimates have not been calibrated on historical results. They omit correlations between teammates, game scripts and most negative scoring events. Results can differ from ESPN team projections. Stale or incomplete inputs, future playoff weeks and completed games suppress estimates. See [forecast.ts](web/src/forecast.ts) for the assumptions.
+
+Run `pnpm --filter worker exec tsx scripts/backtest.ts` for a local forecast check. The bundled fixtures have no resolved forecast pairs. See [replay setup](docs/SETUP.md#replay-a-recorded-game-day) for the scoring method.
 
 ## Commands
 
@@ -63,7 +75,7 @@ If the browser blocks the Web Worker or it takes over one second, the dashboard 
 
 | Route | Purpose |
 |---|---|
-| `GET /api/dashboard?week=` | One card per league (lineups included), the merged play-by-play `feed`, weekly `recaps` by league ID, and `nextPollAt`. `&simulate=<leagueId>:<error\|never\|auth\|hang>` forces failure states for testing. |
+| `GET /api/dashboard?week=` | Add `&season=previous` with week 1–18 outside replay to request the preceding season. Add `&scoresOnly=1` with a week to omit event history. One card per league (lineups included), the merged play-by-play `feed`, weekly `recaps` by league ID, and `nextPollAt`. `&simulate=<leagueId>:<error\|never\|auth\|hang>` forces failure states for testing. |
 | `GET /api/matchup/:provider/:leagueId?week=` | One card. |
 | `GET /api/rooting?week=` | Every player starting for or against me: per-league signed impact, net, swing left, conflicts. |
 | `GET /api/health` | Each league DO's state (last success, failCount, next retry, cache age) and NFL state. |

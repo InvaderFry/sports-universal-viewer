@@ -1,8 +1,8 @@
-# Fantasy Hub — Build Plan (v3.2)
+# Fantasy Hub — Build Plan (v3.3)
 
-A free web app / PWA that shows all of my fantasy football matchups (ESPN first, then Sleeper and Yahoo) on one screen, with live scores refreshed every 30–60 seconds, usable on iPad, phone and desktop.
+A free web app / PWA that shows all of my fantasy football matchups (ESPN only) on one screen, with live scores refreshed every 30–60 seconds, usable on iPad, phone and desktop.
 
-## Current status · v3.2
+## Current status · v3.3
 
 Phases 1–3 are implemented for ESPN. [PR #8](https://github.com/InvaderFry/sports-universal-viewer/pull/8) adds the game-day features tracked in §10. The checklists distinguish features in the branch from checks that still need a live game or deployed Worker. See the [feature guide](../README.md#game-day-features) and [deployment instructions](SETUP.md#background-score-collection).
 
@@ -257,8 +257,8 @@ interface Adapter {
 
 4. **Rooting** groups players by team or NFL game. Search by player, team abbreviation, position or league. Most important ranks the combined change in expected wins if a player scores six extra fantasy points in each eligible league. Exposure includes bench players and uses fresh leagues from the selected week.
 5. **To Win** distinguishes each side’s remaining projection and the score required to lead. What-if edits apply to one matchup and reset on leaving the view.
-6. **Plays and Recap** show current-week scoring changes and weekly lead changes. The interactive chart retains the last 120 observed margin changes in refresh order. Older recaps may lack a chart.
-7. **Game-day alerts** are opt-in per device. Choose leagues and events for lead changes, margins within five points, win-chance moves of at least ten percentage points, new lineup warnings and finals. Alerts compare the last two reliable snapshots per league. Failed and stale refreshes preserve the previous baseline and alert history. Browser notifications require permission and can expose scores on a lock screen.
+6. **Plays and Recap** show live and archived scoring changes and weekly lead changes. The interactive chart retains the last 120 observed margin changes in refresh order. Older recaps may lack a chart.
+7. **Game-day alerts** are opt-in per device. Choose leagues and events for lead changes, margins within the selected threshold, win-chance moves of at least ten percentage points, new lineup warnings and finals. Alerts compare the last two reliable snapshots per league. Failed and stale refreshes preserve the previous baseline and alert history. Browser notifications require permission and can expose scores on a lock screen.
 
 ## 9. Testing and dev workflow
 
@@ -310,12 +310,31 @@ interface Adapter {
 
 ### Phase 3 follow-up — ESPN game-day features (PR #8)
 
-- [x] Weekly records, live margins within five points, Game to Watch, lineup checks, league pinning and TV mode.
+- [x] Weekly records, live margins within the selected threshold, Game to Watch, lineup checks, league pinning and TV mode.
 - [x] Overtime estimates, To Win breakdowns, what-if calculator and experimental win chances.
 - [x] Rooting search, win impact, player exposure and interactive recap history.
 - [x] Seasonal background collection and opt-in alerts while the page is open.
 - [ ] Validate live ESPN clock and score accuracy, deployed cron usage, notification permissions and fullscreen behavior on physical devices. Compare win estimates with historical outcomes.
-- [ ] Remaining ideas include closed-app web push, NFL play descriptions, historical play browsing, season analytics, weekly reports, replay rewind that rebuilds history and dashboard customization.
+### Season and history · v3.3
+
+- [x] Season includes combined and individual records, weekly trends, points for and against, consistency, extremes, streaks and starter totals. Prior-season comparisons require matching league IDs and completed scoring weeks. The Worker restricts the comparison to the previous configured year and looks up ownership again.
+- [x] Weekly reports use actual starter and bench scores. They show one same-position alternative, net player effects and recorded swings. The existing interactive margin chart works for historical weeks with a saved series.
+- [x] At rollover, archive the rolling live feed in the league object under the season and week. Serve up to 40 events after checking both teams. Historical requests never generate plays from corrected scores.
+- [x] Replay indexes observations locally for repeatable rewind, recap reconstruction and big-play jumps. A separate offline script checks forecasts against recorded results.
+- [x] Section order, compact cards, close thresholds and league importance persist per device.
+- [ ] Verify previous-season roster data, historical scoring totals, three-league cold-load usage and physical device layouts in production after approval.
+
+### Review and next priorities
+
+| Usefulness | Improvement | Reason and next check |
+|---|---|---|
+| ★★★★★ | Score reconciliation | Compare the starter sum, roster total and ESPN weekly total. Highlight differences and later stat corrections. Keep platform totals authoritative. |
+| ★★★★★ | History coverage | Show first and last observation, missing intervals and last successful scheduled refresh per league. A quiet feed alone cannot distinguish a quiet game from an outage. |
+| ★★★★☆ | Forecast calibration | For independent compound Poisson scoring with exponential burst size b and absolute remaining mean m, variance is 2mb. The clock scales the mean. A one-player analytical test checks event frequency. Collect resolved matchups before changing burst sizes, negative scoring, QB and receiver dependence or opponent effects. Score held-out weeks against a simple baseline and check calibration by probability band. |
+| ★★★★☆ | Closed-app Web Push | Keep disabled pending a device and privacy pilot. Use authenticated same-origin subscription and removal routes, owner-scoped storage, explicit league and event choices, VAPID secrets, encrypted payloads and a generic lock-screen default. Restrict destinations to supported push services, reject redirects, expire dead endpoints and deduplicate by device, league, week and event transition. Use scheduled collection for delivery, measure CPU and subrequests on Free, and test permission from a user gesture in an installed iOS Home Screen app. See [WebKit guidance](https://webkit.org/blog/13878/web-push-for-web-apps-on-ios-and-ipados/) and [Web Push encryption](https://www.rfc-editor.org/rfc/rfc8291). |
+| ★★★☆☆ | NFL play text | Current scoreboard fixtures lack play-level attribution. The public ESPN summary request was blocked by the development proxy. Record sanitized drive and play data first. Require matching game and athlete IDs, time interval, scoring rules and a unique reconciled delta. Keep snapshot descriptions for corrections, ambiguous or bundled changes. |
+
+The current batch adds no paid services, push subscriptions, production schedules or new credentials. History requests use the existing authenticated dashboard sequentially and skip browser forecast work. Cold requests can still trigger one ESPN fetch per league per week. Keep history on demand.
 
 ### Phase 4 — Additional providers (deferred by owner)
 

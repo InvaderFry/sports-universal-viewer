@@ -137,6 +137,10 @@ pnpm dev
 
 `http://localhost:8787` skips Access **only** because `ENV=dev` and the host is localhost.
 
+### Season and history
+
+No extra secrets, storage bindings or migrations are required. Season requests up to 17 earlier dashboards on opening week 18. The optional previous-year comparison adds at most 18. Each dashboard fans out to configured leagues. Completed weeks use the existing six-hour cache when the NFL scoreboard is final. Check Worker CPU and Durable Object reads after the first cold load. Confirm ESPN returns historical rosters and the correct owner before relying on year-over-year figures. A previous-season request always uses SWID ownership lookup even with a configured team number.
+
 ### Replay a recorded game day
 
 Replay mode runs the app against a recorded Sunday instead of live ESPN. Use it for live testing midweek, in the offseason, or for demos.
@@ -176,10 +180,14 @@ At 10×, a full Sunday replays in about an hour. The app refreshes every few sec
 
 **How it works:**
 
-- **Only the data source changes.** `worker/scripts/replay-server.ts` stands in for ESPN's fantasy API and NFL scoreboard. `wrangler dev` runs with `REPLAY_URL` pointing at it, so the Durable Objects, caching, Plays feed, recaps, rooting and polling all run exactly as on a live Sunday. The `?simulate=` failure states still work on top.
+- **Local data source.** `worker/scripts/replay-server.ts` stands in for ESPN's fantasy API and NFL scoreboard. `wrangler dev` runs with `REPLAY_URL` pointing at it, so the live score path still exercises the Durable Objects, caching, rooting and polling. Replay feeds and recaps come from a local index of the recorded frames. The `?simulate=` failure states still work on top.
 - **Each request gets the newest snapshot at or before the replay clock.** Kickoff times are shifted so "next kickoff" lines up with the replay.
 - **Replay mode only affects local dev.** The Worker uses `REPLAY_URL` only when `ENV=dev`, and `wrangler.toml` sets `ENV=prod` for deploys. The run never receives your `ESPN_S2` cookie. Its settings and storage live in `worker/.wrangler/replay/`, apart from normal `pnpm dev`.
-- **Jumping backwards:** scores follow the clock, but the Plays feed keeps the plays it already showed. Restart `pnpm dev:replay` for a clean feed.
+- **Seeking** restores the recorded feed and margin history through the selected instant. Previous and Next big play pause at a starter change of at least three points in either direction. Wait for the next score refresh after seeking. Startup scans the recording once and warns about unreadable observations. One frame alone cannot show movement. Prior-season comparisons are disabled in replay.
+
+#### Offline forecast check
+
+Run `pnpm --filter worker exec tsx scripts/backtest.ts` for sanitized recordings with team 1, or append `--raw` for local recordings and your configured teams. This prints aggregate counts and mean squared probability error (Brier score, lower is better). The first eligible estimate per matchup and week is compared to its recorded final result. Ties count as no outright win. A null score means no paired results. Include Monday night finals and keep recordings private. Do not treat a handful of outcomes as validation.
 
 ## 7. Phase 0 checks (during a live game)
 

@@ -176,11 +176,13 @@ You don't need to say which team is yours, what the leagues are called, or how t
    - **Android:** in **Chrome**, tap **⋮** → **Add to Home screen** / **Install app**.
 
 ### Using it
+- **Season** shows your record and scoring trends through the week you picked. Choose a league or tap a week to open its report. Check **Compare previous season** to compare weeks with data in both years. First loads may take a little time. Missing leagues can make a record incomplete.
+- **Customize dashboard** lets you move sections with the arrows, fit more cards on screen, pick a close-game margin and give favorite leagues more weight. These choices stay on that device.
 - **Matchups:** each league's score, how much you're up or down, the projection, and how many players each side has left. Tap a card to see both lineups.
-- **Plays:** scoring plays as they happen, combined across leagues.
+- **Plays:** observed scoring changes across leagues. Pick a past week to see saved changes after rollover. Earlier weeks may have no saved plays.
 - **Rooting:** every player you care about this week, and whether he helps or hurts you in each league.
 - **To Win:** see which starters are still playing or waiting to play and how many net points the trailing side needs to take the lead.
-- **Recap:** look back at lead changes, the biggest swings, and final margins. Changes are recorded when the dashboard refreshes during the week. Use the week menu to revisit a saved recap.
+- **Recap:** see top and bottom starters, bench alternatives, player impact, lead changes, biggest swings and final margins. Changes are recorded when the dashboard refreshes during the week. Use the week menu to revisit a saved recap.
 - **Week menu** (top left): look back at earlier weeks.
 - **☕ button:** keeps the screen on during games.
 - **◐ button:** switches Auto / Light / Dark appearance.
