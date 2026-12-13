@@ -2,7 +2,7 @@ import { Alerts } from './components/Alerts';
 import { useEffect, useMemo, useState } from 'react';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { fetchDashboard, LoginRequired, relogin, SetupNeeded } from './api';
-import { useHashRoute, useNow, useStoredState, useTheme, useWakeLock, type ThemeChoice } from './hooks';
+import { useTvMode, useHashRoute, useNow, useStoredState, useTheme, useWakeLock, type ThemeChoice } from './hooks';
 import { groupFeed } from '../../worker/src/feed';
 import { Overview, sortCards, type SortKey } from './views/Overview';
 import { MatchupView } from './views/Matchup';
@@ -30,6 +30,7 @@ export function App() {
   const hash = useHashRoute();
   const [sort, setSort] = useStoredState<SortKey>('sort', 'margin');
   const wake = useWakeLock();
+  const tv = useTvMode();
   const [theme, cycleTheme] = useTheme();
   /** undefined = the current week (live); a number = a past week. */
   const [week, setWeek] = useState<number | undefined>(undefined);
@@ -98,7 +99,7 @@ export function App() {
   );
 
   return (
-    <div className="app">
+    <div className={tv.active ? "app tv" : "app"}>
       <header className="top">
         <div className="brand">
           <span className="hide-sm">Fantasy Hub </span>
@@ -120,6 +121,9 @@ export function App() {
           ) : null}
         </div>
         <div className="controls">
+          <button className="btn tv-toggle" aria-label="TV mode" aria-pressed={tv.active} onClick={tv.toggle}>
+            {tv.active ? "Exit TV" : "TV"}
+          </button>
           {wake.supported && (
             <button className={`btn ${wake.on ? 'btn-on' : ''}`} onClick={wake.toggle} aria-pressed={wake.on} title="Keep the screen on" aria-label="Keep the screen on">
               <span aria-hidden="true">☕︎</span>

@@ -383,3 +383,19 @@ test('alerts compare fresh snapshots once, respect muted leagues and persist set
   await page.getByRole('button', { name: 'Refresh now' }).click();
   await expect(page.locator('.alert-list')).toHaveCount(0);
 });
+
+test('TV mode enlarges scores with a fallback when fullscreen is unavailable', async ({ page }) => {
+  await page.addInitScript(() => Object.defineProperty(document, 'fullscreenEnabled', { value: false }));
+  await page.route('**/api/dashboard', route => route.fulfill({ json: dashboard(12, [card(live)]) }));
+  await page.goto('/');
+  const score = page.locator('.card .score').first();
+  const size = () => score.evaluate(el => parseFloat(getComputedStyle(el).fontSize));
+  const normal = await size();
+  const button = page.getByRole('button', { name: 'TV mode' });
+  await button.click();
+  await expect(button).toHaveAttribute('aria-pressed', 'true');
+  expect(await size()).toBeGreaterThan(normal);
+  await page.keyboard.press('Escape');
+  await expect(button).toHaveAttribute('aria-pressed', 'false');
+  expect(await size()).toBe(normal);
+});

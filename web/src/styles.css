@@ -355,3 +355,21 @@ select, .btn {
 .alert-options fieldset { min-width: 0; overflow-wrap: anywhere; border: 1px solid var(--line); border-radius: 8px; }
 .alert-list { background: var(--surface); padding: 12px; border-left: 3px solid var(--accent); }
 .alert-list a { display: block; color: var(--text); padding-bottom: 10px; }
+
+.tv { max-width: none; }
+.tv-toggle[aria-pressed=true] { color: var(--accent); }
+@media (min-width: 800px) {
+  .tv .grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 440px), 1fr)); gap: 20px; }
+  .tv .card { padding: 20px; gap: 10px; }
+  .tv .score, .tv .week-stats strong { font-size: clamp(32px, 2.5vw, 58px); }
+  .tv .margin { font-size: clamp(38px, 3.3vw, 72px); }
+  .tv .league, .tv .rt-name, .tv .game-day-card h2 { font-size: clamp(20px, 1.4vw, 36px); }
+  .tv :is(.status, .tname, .left, .win-chance, .proj, .week-stats, .watch, .card-foot, .lastplay, .pl-sub, .impact, .game-day-list, .tab) {
+    font-size: clamp(16px, 1.1vw, 26px);
+  }
+  .tv .tabs { flex-wrap: wrap; }
+  .tv .side { min-width: 0; }
+}
+@media (max-width: 380px) {
+  .top { flex-wrap: wrap; }
+}

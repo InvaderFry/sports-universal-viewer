@@ -133,3 +133,30 @@ export function useTheme(): [ThemeChoice, () => void] {
   const next: Record<ThemeChoice, ThemeChoice> = { auto: 'light', light: 'dark', dark: 'auto' };
   return [theme, () => setTheme(next[theme])];
 }
+
+/** Keep the large score layout usable when embedded browsers deny fullscreen. */
+export function useTvMode() {
+  const [active, setActive] = useState(false);
+  useEffect(() => {
+    const sync = () => {
+      if (!document.fullscreenElement) setActive(false);
+    };
+    const escape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') sync();
+    };
+    document.addEventListener('fullscreenchange', sync);
+    document.addEventListener('keydown', escape);
+    return () => {
+      document.removeEventListener('fullscreenchange', sync);
+      document.removeEventListener('keydown', escape);
+    };
+  }, []);
+  async function toggle() {
+    setActive(!active);
+    try {
+      if (active && document.fullscreenElement === document.documentElement) await document.exitFullscreen();
+      else if (!active && document.fullscreenEnabled) await document.documentElement.requestFullscreen();
+    } catch { /* Keep the large layout in the current window. */ }
+  }
+  return { active, toggle };
+}
