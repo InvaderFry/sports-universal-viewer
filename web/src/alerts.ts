@@ -11,14 +11,16 @@ export const alertLabels = {
   final: 'Final scores',
 };
 
-export type AlertKind = keyof typeof alertLabels;
+export function reliable(card: LeagueCard, week: number) {
+  const m = card.matchup;
+  return !card.stale && !card.error && m?.scoringPeriodId === week && !m.nflStatusStale && m.status !== 'unknown';
+}
 
 export function changes(before: LeagueCard, after: LeagueCard, week: number, enabled: Set<string>) {
   const a = before.matchup;
   const b = after.matchup;
   if (!a?.opponent || !b?.opponent || a.me.teamId !== b.me.teamId || a.opponent.teamId !== b.opponent.teamId ||
-      a.scoringPeriodId !== week || b.scoringPeriodId !== week || after.leagueId !== before.leagueId ||
-      [before, after].some(c => c.stale || c.error || c.matchup?.nflStatusStale || c.matchup?.status === 'unknown')) return [];
+      after.leagueId !== before.leagueId || !reliable(before, week) || !reliable(after, week)) return [];
   if (a.status === 'final') return [];
   if (b.status === 'final') {
     const result = b.margin === 0 ? 'Tie' : b.margin > 0 ? 'Win' : 'Loss';
@@ -27,8 +29,13 @@ export function changes(before: LeagueCard, after: LeagueCard, week: number, ena
   if (b.scoringPeriodComplete) return [];
   const messages: string[] = [];
   if (enabled.has('lineup')) {
-    const known = new Set(lineupWarnings(before, week));
-    messages.push(...lineupWarnings(after, week).filter(w => !known.has(w)));
+    // Consume one old warning per occurrence, including repeated empty slots.
+    const known = lineupWarnings(before, week);
+    for (const warning of lineupWarnings(after, week)) {
+      const index = known.indexOf(warning);
+      if (index === -1) messages.push(warning);
+      else known.splice(index, 1);
+    }
   }
   if (b.status !== 'live') return messages;
   if (enabled.has('lead') && a.status === 'live' && b.margin !== 0 && Math.sign(a.margin) !== Math.sign(b.margin)) {

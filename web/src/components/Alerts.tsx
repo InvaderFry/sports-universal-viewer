@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { changes, alertLabels } from '../alerts';
+import { changes, alertLabels, reliable } from '../alerts';
 import { useStoredState } from '../hooks';
 import type { LeagueCard } from '../types';
 
@@ -27,18 +27,17 @@ export function Alerts({ cards, week }: { cards: LeagueCard[]; week: number }) {
   const [mode, setMode] = useStoredState<'off' | 'app' | 'device'>('alert-mode', 'off');
   const [notice, setNotice] = useState('');
   const [items, setItems] = useState<{ id: string; text: string }[]>([]);
-  const prior = useRef<LeagueCard[]>([]);
+  const prior = useRef(new Map<string, LeagueCard>());
   const supported = typeof Notification !== 'undefined';
   const device = mode === 'device' && supported && Notification.permission === 'granted';
 
   useEffect(() => {
-    const previous = prior.current;
-    prior.current = cards;
-    if (mode === 'off' || previous === cards) return;
     const incoming = cards.flatMap(card => {
       const id = card.leagueId;
-      const last = previous.find(c => c.leagueId === id);
-      if (!last || muted.selected.has(id)) return [];
+      if (!reliable(card, week)) return [];
+      const last = prior.current.get(id);
+      prior.current.set(id, card);
+      if (mode === 'off' || !last || last === card || muted.selected.has(id)) return [];
       const messages = changes(last, card, week, kinds.selected);
       if (!messages.length) return [];
       const body = messages.join(' · ');

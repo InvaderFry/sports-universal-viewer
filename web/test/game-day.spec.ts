@@ -57,7 +57,9 @@ test('keeps each league’s week visible at rollover and opens a saved historica
     latestMargin: 7.25, finalMargin: 7.25, lastLeader: 1, leadChangeCount: 1,
     leadChanges: [{ at: now.toISOString(), from: -2.75, to: 7.25 }],
     biggestSwings: [{ at: now.toISOString(), from: -2.75, to: 7.25 }],
-    recentChanges: [{ at: new Date(now.getTime() - 60000).toISOString(), from: 0, to: -2.75 },
+    recentChanges: [{ at: now.toISOString(), from: 0, to: -2.75 },
+      { at: now.toISOString(), from: -2.75, to: -1 },
+      { at: now.toISOString(), from: -1, to: -2.75 },
       { at: now.toISOString(), from: -2.75, to: 7.25 }],
   };
   const prior = card({ ...live, margin: 7.25, status: 'final' });
@@ -97,6 +99,11 @@ test('keeps each league’s week visible at rollover and opens a saved historica
   await expect(page.locator(".margin-history")).toContainText("Down 2.75 → Up 7.25");
   await page.getByRole("slider", { name: "Explore margin changes" }).press("Home");
   await expect(page.locator(".margin-history")).toContainText("Tied → Down 2.75");
+  const slider = page.getByRole('slider', { name: 'Explore margin changes' });
+  await slider.press('ArrowRight');
+  await expect(slider).toHaveValue('1');
+  await slider.press('ArrowRight');
+  await expect(slider).toHaveValue('2');
   await expect(page.getByText('You took the lead', { exact: true })).toBeVisible();
   await expect(page.getByText('10.00-point swing', { exact: true })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
@@ -416,4 +423,34 @@ test('exposure separates bench and starting shares, conflicts and stale leagues'
   await row.locator('summary').click();
   await expect(row.getByText('On your bench · Office')).toBeVisible();
   await expect(row.getByText('Starting for you · Home League')).toBeVisible();
+});
+
+test('alerts retain the last fresh baseline and history through errors and stale data', async ({ page }) => {
+  let m = { ...live, margin: -5 };
+  let failure = false, stale = false;
+  await page.route('**/api/dashboard', route => failure
+    ? route.fulfill({ status: 500, json: { error: 'config', detail: 'test outage' } })
+    : route.fulfill({ json: dashboard(12, [card(m, { stale })]) }));
+  await page.goto('/');
+  await page.getByText('Game-day alerts · Off').click();
+  await page.getByLabel('Enable alerts').check();
+  const refresh = page.getByRole('button', { name: 'Refresh now' });
+  const alerts = page.locator('.alert-list a');
+  m = { ...m, margin: 1 };
+  await refresh.click();
+  await expect(alerts).toHaveCount(1);
+  failure = true;
+  await refresh.click();
+  await expect(page.getByText(/test outage/)).toBeVisible();
+  await expect(alerts).toHaveCount(1);
+  failure = false;
+  stale = true;
+  m = { ...m, margin: -2 };
+  await refresh.click();
+  await expect(page.getByText(/test outage/)).toHaveCount(0);
+  await expect(alerts).toHaveCount(1);
+  stale = false;
+  await refresh.click();
+  await expect(alerts).toHaveCount(2);
+  await expect(alerts.first()).toContainText('Opponent took the lead by 2.00');
 });

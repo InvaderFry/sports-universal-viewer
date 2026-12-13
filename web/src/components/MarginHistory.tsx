@@ -7,9 +7,12 @@ function describe(value: number) {
 }
 
 export function MarginHistory({ changes }: { changes: MarginChange[] }) {
-  const [selected, setSelected] = useState<string>();
+  const [selected, setSelected] = useState<{ at: string; occurrence: number }>();
   if (!changes.length) return null;
-  const index = changes.findIndex(c => c.at === selected);
+  // Keep the chosen occurrence when a new observation arrives, even when
+  // multiple refreshes have the same timestamp. Undefined follows the latest.
+  let occurrence = 0;
+  const index = selected ? changes.findIndex(c => c.at === selected.at && occurrence++ === selected.occurrence) : -1;
   const i = index === -1 ? changes.length - 1 : index;
   const change = changes[i];
   const values = [changes[0].from, ...changes.map(c => c.to)];
@@ -31,7 +34,13 @@ export function MarginHistory({ changes }: { changes: MarginChange[] }) {
       {changes.length > 1 && (
         <input type="range" aria-label="Explore margin changes" aria-valuetext={text}
           min={0} max={changes.length - 1} value={i}
-          onChange={e => setSelected(changes[Number(e.target.value) + 1] ? changes[Number(e.target.value)].at : undefined)} />
+          onChange={e => {
+            const n = e.target.valueAsNumber;
+            const at = changes[n].at;
+            setSelected(n === changes.length - 1 ? undefined : {
+              at, occurrence: changes.slice(0, n).filter(c => c.at === at).length,
+            });
+          }} />
       )}
       <small className="muted">Dashed line marks a tie. Changes are evenly spaced in refresh order.</small>
     </figure>

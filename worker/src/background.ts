@@ -1,4 +1,5 @@
 import type { NflState } from './adapters/types';
+import { OWNER_ID } from './auth';
 import { buildCtx } from './config';
 import type { Env } from './env';
 import { leagueCard } from './index';
@@ -20,7 +21,7 @@ export async function collectScores(env: Env, now: number) {
       !(env.LEAGUE_IDS || env.LEAGUES_JSON)) return;
   const nfl = await env.NFL.get(env.NFL.idFromName('global')).state();
   if (!inGameWindow(nfl, now)) return;
-  const ctx = buildCtx({ userId: 'owner', email: env.ALLOWED_EMAIL }, env);
+  const ctx = buildCtx({ userId: OWNER_ID, email: env.ALLOWED_EMAIL }, env);
   const leagues = ctx.leagues.filter(l => l.provider === 'espn' && l.season === nfl.season);
   const results = await Promise.allSettled(leagues.map(l => leagueCard(env, ctx, l, undefined)));
   const failures = results.filter(r => r.status === 'rejected' || r.value.card.error);

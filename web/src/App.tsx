@@ -78,6 +78,7 @@ export function App() {
   const view: View = hash === '#/rooting' ? 'rooting' : hash === '#/plays' ? 'plays'
     : hash === '#/to-win' ? 'to-win' : hash === '#/recap' ? 'recap' : detailIdx >= 0 ? 'detail' : 'overview';
   const pastWeek = week !== undefined;
+  const alertWeek = q.data?.nflWeek || currentWeek;
   const shownWeek = week ?? (q.isPlaceholderData ? currentWeek : q.data?.nflWeek) ?? currentWeek;
   const weeks = currentWeek ? Array.from({ length: currentWeek }, (_, i) => currentWeek - i) : [];
 
@@ -190,8 +191,8 @@ export function App() {
         <div className="banner banner-warn">Can't reach the server ({String((q.error as Error).message)}). Showing the last data, retrying.</div>
       )}
 
-      {!pastWeek && !SIMULATE && !q.isPlaceholderData && !q.data?.replay && q.data?.nflWeek && !q.isError ? (
-        <Alerts key={q.data.nflWeek} cards={cards} week={q.data.nflWeek} />
+      {!pastWeek && !SIMULATE && !q.isPlaceholderData && !q.data?.replay && alertWeek ? (
+        <Alerts key={alertWeek} cards={cards} week={alertWeek} />
       ) : null}
 
       <main aria-busy={q.isPending || q.isPlaceholderData}>

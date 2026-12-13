@@ -224,3 +224,11 @@ describe('game-day alerts', () => {
     expect(changes(before, card(m), 12, enabled)).toEqual([]);
   });
 });
+
+it('alerts once when a second identical starter slot becomes empty', () => {
+  const empty = { slot: 'WR', points: 0, player: null };
+  const a = matchup(0), b = matchup(0);
+  a.me.starters = [empty];
+  b.me.starters = [empty, empty];
+  expect(changes(card(a), card(b), 12, new Set(['lineup']))).toEqual(['WR is empty']);
+});
