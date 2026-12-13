@@ -222,6 +222,26 @@ app.get('/api/health', async (c) => {
   });
 });
 
+/**
+ * Forecast calibration records for every configured league: compact matchup
+ * snapshots at fixed stages plus confirmed finals (see calibration.ts).
+ * `?season=` defaults to each league's configured season.
+ */
+app.get('/api/calibration', async (c) => {
+  const ctx = c.get('ctx');
+  const season = Number(c.req.query('season'));
+  const leagues = await Promise.all(ctx.leagues.map(async (l) => {
+    const s = Number.isInteger(season) && season > 2000 ? season : l.season;
+    try {
+      return { leagueId: l.leagueId, leagueName: l.displayName || `League ${l.leagueId}`, season: s,
+        records: await withTimeout(leagueStub(c.env, ctx, l).calibration(s), 3000) };
+    } catch (err: any) {
+      return { leagueId: l.leagueId, leagueName: l.displayName || `League ${l.leagueId}`, season: s, records: [], error: String(err?.message ?? err) };
+    }
+  }));
+  return c.json({ generatedAt: new Date().toISOString(), leagues });
+});
+
 /** Phase 0 diagnostics: every league's settings → playoff format, teams, scoring. */
 app.get('/api/phase0/settings', async (c) => {
   const ctx = c.get('ctx');

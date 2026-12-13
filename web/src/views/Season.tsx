@@ -4,6 +4,7 @@ import { completed, contributions, summarize, type Result } from '../analytics';
 import { fetchDashboard, LoginRequired, relogin, SetupNeeded } from '../api';
 import { pts } from '../format';
 import type { LeagueCard } from '../types';
+import { ForecastCheck } from '../components/ForecastCheck';
 
 function Totals({ name, rows, close, combined }: { name: string; rows: Result[]; close: number; combined?: boolean }) {
   if (!rows.length) return <article className="game-day-card"><h2>{name}</h2>No completed scores</article>;
@@ -132,6 +133,7 @@ export function Season({ cards, week, open, close, simulate, replay }: {
         <p className="muted">Starts across selected leagues · total points</p>
         {contributions(selected).map((p, i) => <div key={i} className="metric"><span>{p.name} · {p.appearances}</span><b>{pts(p.points)}</b></div>)}
       </article>
+      {!replay && <ForecastCheck league={league} />}
     </div>
   </section>;
 }

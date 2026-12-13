@@ -15,6 +15,7 @@ import type { Coverage, FetchError, LeagueCard, LeagueConfig, Matchup, NflState 
 import { freshnessTtlSeconds } from './nflState';
 import { appendFeed, diffSnapshots, type FeedEvent } from './feed';
 import { updateRecap, type MatchupRecap } from './recap';
+import { recordSample, type CalibrationRecord } from './calibration';
 
 export const BACKOFF_S = [30, 60, 120, 300];
 /** Finished past weeks only change with stat corrections: cache them much longer. */
@@ -210,6 +211,7 @@ export class SnapshotService {
           await this.deps.store.put(recapKey, recap);
           this.recaps.set(recapKey, Promise.resolve(recap));
         }
+        await this.recordCalibration(req.league.season, matchup, last.lastSuccessAt);
       }
       // Archive once at rollover, before replacing the live snapshot. Past
       // week refreshes can include corrections, never new live observations.
@@ -312,6 +314,29 @@ export class SnapshotService {
         .map((event) => ({ ...event, leagueName: card.leagueName, scoringLabel: card.scoringLabel })),
       ...(ownsRecap ? { recap } : {}),
     };
+  }
+
+  private calibrationRecords = new Map<string, CalibrationRecord | undefined>();
+
+  /**
+   * Forecast samples and finals for the live week (see calibration.ts). At
+   * most one write per stage and one per final or correction, never per poll.
+   */
+  private async recordCalibration(season: number, matchup: Matchup, at: string) {
+    const key = `calib:${season}:mp${matchup.matchupPeriodId}`;
+    const stored = this.calibrationRecords.has(key) ? this.calibrationRecords.get(key) : await this.deps.store.get<CalibrationRecord>(key);
+    this.calibrationRecords.set(key, stored);
+    const next = recordSample(stored, matchup, at, season);
+    if (!next || next === stored) return;
+    await this.deps.store.put(key, next);
+    this.calibrationRecords.set(key, next);
+  }
+
+  /** Every saved calibration record for a season, by matchup period. Reads only. */
+  async calibration(season: number): Promise<CalibrationRecord[]> {
+    const records = await Promise.all(Array.from({ length: 25 }, (_, i) =>
+      this.deps.store.get<CalibrationRecord>(`calib:${season}:mp${i + 1}`)));
+    return records.filter((r): r is CalibrationRecord => !!r);
   }
 
   async health(season: number) {

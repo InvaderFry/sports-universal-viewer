@@ -61,6 +61,8 @@ A browser Web Worker simulates 4,096 outcomes per fresh matchup and counts outri
 
 If the browser blocks the Web Worker or it takes over one second, the dashboard still displays scores without estimates for that refresh. These estimates have not been calibrated on historical results. They omit correlations between teammates, game scripts and most negative scoring events. Results can differ from ESPN team projections. Stale or incomplete inputs, future playoff weeks and completed games suppress estimates. See [forecast.ts](web/src/forecast.ts) for the assumptions.
 
+**Season → Forecast check** scores these estimates on finished matchups, using compact snapshots each league object saves before kickoff and at about 25%, 50% and 75% of starter game time. It compares them with a baseline from ESPN's projected margin, by stage and by probability band. See [saved forecast snapshots](docs/SETUP.md#saved-forecast-snapshots-no-recording-needed).
+
 Run `pnpm --filter worker exec tsx scripts/backtest.ts` for a local forecast check. The bundled fixtures have no resolved forecast pairs. See [replay setup](docs/SETUP.md#replay-a-recorded-game-day) for the scoring method.
 
 ## Commands
@@ -88,6 +90,7 @@ Run `pnpm --filter worker exec tsx scripts/backtest.ts` for a local forecast che
 | `GET /api/health` | Each league DO's state (last success, failCount, next retry, cache age) and NFL state. |
 | `GET /api/phase0/settings` | Every league's playoff format, teams and scoring. |
 | `GET /api/raw/espn/:leagueId` | ESPN's raw JSON (for checking the field mapping). |
+| `GET /api/calibration?season=` | Saved forecast snapshots and confirmed finals for every league (for **Forecast check** and `backtest.ts --from`). |
 | `GET /api/push` | Whether closed-app notifications are on, with the public VAPID key. `POST /api/push/subscribe`, `status`, `unsubscribe` and `test` manage this device (same-origin JSON only, 404 while off). |
 | `GET /api/login` | Re-runs the Access login (used when the session expires inside the PWA). |
 
