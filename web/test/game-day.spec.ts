@@ -7,6 +7,7 @@ import { parseScoreboard } from '../../worker/src/nflState';
 import type { MatchupRecap } from '../../worker/src/recap';
 import { syntheticLive, syntheticSettings } from '../../worker/test/synthetic';
 import type { DashboardData } from '../src/api';
+import { recordSample } from '../../worker/src/calibration';
 
 const now = new Date('2026-11-29T20:10:00Z');
 const nfl = parseScoreboard(JSON.parse(readFileSync(new URL('../../worker/test/fixtures/nfl/2026-w12-live.json', import.meta.url), 'utf8')), now);
@@ -601,6 +602,42 @@ test('season loads weeks on demand, counts a playoff once and links to reports a
   await expect(page.getByRole('heading', { name: 'Week 2 report card' })).toBeVisible();
   await page.getByRole('link', { name: 'Plays' }).click();
   await expect(page.getByText('Archived player')).toBeVisible();
+});
+
+test('forecast check scores saved snapshots of finished matchups only when asked', async ({ page }) => {
+  const pregame = (m: Matchup): Matchup => {
+    const side = (t: Matchup['me']) => ({ ...t, starters: t.starters.map(s => s.game ? { ...s, points: 0, game: { ...s.game, state: 'pre' as const } } : s) });
+    return { ...m, status: 'pre', margin: 0, projectedMargin: 8, me: side(m.me), opponent: side(m.opponent!) };
+  };
+  const won = recordSample(recordSample(undefined, pregame(live), 'a', 2026), { ...live, status: 'final', margin: 12 }, 'b', 2026)!;
+  const open = recordSample(undefined, { ...pregame(live), matchupPeriodId: 13, scoringPeriodId: 13, matchupWeeks: [13] }, 'c', 2026)!;
+  let requests = 0;
+  await page.route('**/api/calibration', route => {
+    requests++;
+    return route.fulfill({ json: { generatedAt: now.toISOString(), leagues: [
+      { leagueId: '1', leagueName: 'Home League', season: 2026, records: [won, open] },
+      { leagueId: '2', leagueName: 'Office', season: 2026, records: [], error: 'offline' },
+    ] } });
+  });
+  await page.route('**/api/dashboard*', route => route.fulfill({ json: dashboard(12, [card({ ...live, status: 'final' })]) }));
+  await page.goto('/#/season');
+  await expect(page.getByRole('heading', { name: 'Forecast check' })).toBeVisible();
+  expect(requests).toBe(0);
+  await page.getByRole('button', { name: 'Check forecasts' }).click();
+  const check = page.locator('.forecast-check');
+  await expect(check.getByText('Forecasts scored')).toBeVisible();
+  await expect(check.locator('.metric').first()).toContainText('1');
+  await expect(check.getByText(/^Before kickoff · 1$/)).toBeVisible();
+  await expect(check.getByText('won 100%')).toBeVisible();
+  await expect(check.locator('.metric', { hasText: 'Brier' })).toContainText(/0\.\d{3} \/ 0\.0\d{2}/);
+});
+
+test('forecast check explains when no matchup has finished yet', async ({ page }) => {
+  await page.route('**/api/calibration', route => route.fulfill({ json: { generatedAt: now.toISOString(), leagues: [] } }));
+  await page.route('**/api/dashboard*', route => route.fulfill({ json: dashboard(12, [card(live)]) }));
+  await page.goto('/#/season');
+  await page.getByRole('button', { name: 'Check forecasts' }).click();
+  await expect(page.getByText('No finished matchups with saved snapshots yet. Snapshots start with the next live week.')).toBeVisible();
 });
 
 test('persists section order, importance, density and the shared close threshold', async ({ page }) => {

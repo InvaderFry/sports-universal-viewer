@@ -1,10 +1,26 @@
 // Offline only. Keep a single forecast per matchup so longer recordings
 // don't get more weight. Never use an unfinished last frame as the label.
+//
+// `--from <file>` scores a saved `GET /api/calibration` response instead of a
+// recording: one forecast per saved stage, reported by stage and band.
+import { readFileSync } from 'node:fs';
 import { forecast } from '../../web/src/forecast';
+import { calibrationReport, resolvedSamples, scoredForecasts, type CalibrationExport } from '../src/calibration';
 import { loadRecording, recordedWeeks, replayState } from './replay-server';
 import { indexRecording } from './replay-history';
 import { RAW_DIR, SANITIZED_DIR, readDevVars } from './lib';
 import { parseLeagues, parseLeagueIds } from '../src/config';
+
+const fromIndex = process.argv.indexOf('--from');
+if (fromIndex !== -1) {
+  const file = process.argv[fromIndex + 1];
+  if (!file) throw new Error('Usage: backtest.ts --from calibration.json');
+  const data = JSON.parse(readFileSync(file, 'utf8')) as CalibrationExport;
+  const samples = resolvedSamples(data);
+  const report = calibrationReport(scoredForecasts(samples, samples.map(s => forecast(s.card)?.win)));
+  console.log(JSON.stringify({ resolvedSamples: samples.length, ...report }, null, 2));
+  process.exit(0);
+}
 
 const raw = process.argv.includes('--raw');
 const recording = loadRecording(raw ? RAW_DIR : SANITIZED_DIR);

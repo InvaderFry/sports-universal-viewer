@@ -116,7 +116,9 @@ describe('SnapshotService freshness (plan §3.1)', () => {
     const t = setup();
     await t.svc.getCard({ league });
     for (let i = 0; i < 5; i++) await t.svc.getCard({ league });
-    expect(t.store.writes).toBe(1);
+    // The snapshot plus one forecast-calibration sample (this matchup is mid-game).
+    expect(t.store.writes).toBe(2);
+    expect([...t.store.data.keys()].filter(k => k.startsWith('calib:'))).toEqual(['calib:2026:mp12']);
   });
 
   it('checks a new week immediately even if the previous snapshot was still fresh', async () => {
@@ -302,7 +304,7 @@ it('counts fresh observations only, tracks scheduled fetches, and retains covera
   t.fail(new AdapterError('upstream', 'down'));
   expect((await t.svc.getCard({ league })).card.coverage).toEqual(next.card.coverage);
   expect((await setup({ store: t.store }).svc.peek({ league })).card.coverage).toEqual(next.card.coverage);
-  expect(t.store.writes).toBe(3); // two snapshots and one retry, no per-poll coverage writes
+  expect(t.store.writes).toBe(4); // two snapshots, one retry and one calibration sample; no per-poll coverage writes
 });
 
 it('archives quiet weeks and preserves the first final without adding a false play', async () => {

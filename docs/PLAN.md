@@ -336,11 +336,17 @@ interface Adapter {
 
 | Usefulness | Improvement | Reason and next check |
 |---|---|---|
-| ★★★★☆ | Forecast calibration | For independent compound Poisson scoring with exponential burst size b and absolute remaining mean m, variance is 2mb. The clock scales the mean. A one-player analytical test checks event frequency. Collect resolved matchups before changing burst sizes, negative scoring, QB and receiver dependence or opponent effects. Score held-out weeks against a simple baseline and check calibration by probability band. |
+| ★★★★☆ | Forecast calibration | **Collection and scoring built** (see below). Next: after several weeks of finals, compare stages and bands before changing the model. Original note: for independent compound Poisson scoring with exponential burst size b and absolute remaining mean m, variance is 2mb. The clock scales the mean. A one-player analytical test checks event frequency. Collect resolved matchups before changing burst sizes, negative scoring, QB and receiver dependence or opponent effects. Score held-out weeks against a simple baseline and check calibration by probability band. |
 | ★★★★☆ | Closed-app Web Push | **Built, off by default (`WEB_PUSH = "false"`).** Next: run the device and privacy pilot below. Original spec: keep disabled pending a device and privacy pilot. Use authenticated same-origin subscription and removal routes, owner-scoped storage, explicit league and event choices, VAPID secrets, encrypted payloads and a generic lock-screen default. Restrict destinations to supported push services, reject redirects, expire dead endpoints and deduplicate by device, league, week and event transition. Use scheduled collection for delivery, measure CPU and subrequests on Free, and test permission from a user gesture in an installed iOS Home Screen app. See [WebKit guidance](https://webkit.org/blog/13878/web-push-for-web-apps-on-ios-and-ipados/) and [Web Push encryption](https://www.rfc-editor.org/rfc/rfc8291). |
 | ★★★☆☆ | NFL play text | Current scoreboard fixtures lack play-level attribution. The public ESPN summary request was blocked by the development proxy. Record sanitized drive and play data first. Require matching game and athlete IDs, time interval, scoring rules and a unique reconciled delta. Keep snapshot descriptions for corrections, ambiguous or bundled changes. |
 
 The history batch added no paid services, push subscriptions, production schedules or new credentials. Closed-app notifications add an optional `PushDO` and three optional VAPID secrets, and stay off until `WEB_PUSH` is set. History requests use the existing authenticated dashboard sequentially and skip browser forecasts and replay metadata. Canceling a sequence stops future requests. A week already in flight can finish and serve another sequence. A rate limit pauses loading and preserves completed scores. Cold requests can still trigger one ESPN fetch per league per week. Keep history on demand.
+
+### Forecast calibration data
+
+- [x] Each league object stores compact matchup snapshots at four stages (last pregame, then about 25%, 50% and 75% of starter game time) and the first confirmed final per matchup period. At most one write per stage, final or correction.
+- [x] `GET /api/calibration` exports them. **Season → Forecast check** and `backtest.ts --from` score the browser model against a projected-margin baseline by stage and 10-point probability band.
+- [ ] Collect at least the remaining 2026 weeks, then review calibration by band before changing burst sizes, negative scoring, correlations or opponent effects.
 
 ### Closed-app notifications · built, off by default
 

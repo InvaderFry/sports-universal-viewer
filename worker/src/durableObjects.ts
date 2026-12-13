@@ -78,6 +78,10 @@ export class LeagueDO extends DurableObject<Env> {
   async health(season: number) {
     return this.svc.health(season);
   }
+
+  async calibration(season: number) {
+    return this.svc.calibration(season);
+  }
 }
 
 export class NflDO extends DurableObject<Env> {

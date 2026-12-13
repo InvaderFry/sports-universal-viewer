@@ -214,6 +214,14 @@ At 10×, a full Sunday replays in about an hour. The app refreshes every few sec
 
 Run `pnpm --filter worker exec tsx scripts/backtest.ts` for sanitized recordings with team 1, or append `--raw` for local recordings and your configured teams. This prints aggregate counts and mean squared probability error (Brier score, lower is better). The first eligible estimate per matchup and week is compared to its recorded final result. Ties count as no outright win. A null score means no paired results. Include Monday night finals and keep recordings private. Do not treat a handful of outcomes as validation.
 
+#### Saved forecast snapshots (no recording needed)
+
+During each live week, every league object saves up to four compact snapshots of the matchup: the last one before kickoff, then the first ones at about 25%, 50% and 75% of starter game time. It also saves the first confirmed final, and a later correction replaces the margin. Snapshots keep only forecast inputs: starter positions, player IDs, points, projections, injury status and game clocks. Names and benches are left out. Each matchup costs at most one storage write per stage plus one per final, never one per poll. Both scheduled and open-app refreshes contribute, so coverage depends on refreshes reaching each stage. A stage passed by more than 15 percentage points between observations is skipped. Two-week rounds are sampled in their final week only.
+
+- **In the app:** **Season → Forecast check** loads `GET /api/calibration`, runs the same forecast model in the browser and compares it with a baseline from ESPN's projected margin (a logistic curve with a 10-point scale). It shows Brier scores by stage and win rates by 10-point probability band. The league selector filters it.
+- **Offline:** save the `/api/calibration` response (open it in a logged-in browser), then run `pnpm --filter worker exec tsx scripts/backtest.ts --from calibration.json`. `?season=2025` reads an earlier season when one was collected.
+- Collection starts with the first live week after deploying. Weeks before that have no snapshots.
+
 ## 7. Phase 0 checks (during a live game)
 
 | Check | How |
