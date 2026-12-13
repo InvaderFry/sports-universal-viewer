@@ -240,3 +240,23 @@ test('rooting splits a both-sides player into your points and theirs, summed acr
   await expect(page.locator('.rt-row').first()).toBeVisible();
   await expect(page.locator('.rt-split')).toHaveCount(0);
 });
+
+test('weekly summary separates live, final and projected records on mobile', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 800 });
+  const cards = [
+    card({ ...live, status: 'live', margin: 5, projectedMargin: -2 }),
+    card({ ...live, status: 'final', margin: 1, projectedMargin: -3 }, { leagueId: '2' }),
+    card(live, { leagueId: '3', stale: true }),
+    card({ ...live, scoringPeriodId: 11 }, { leagueId: '4' }),
+    card({ ...live, opponent: null }, { leagueId: '5' }),
+  ];
+  await page.route('**/api/dashboard', route => route.fulfill({ json: dashboard(12, cards) }));
+  await page.goto('/');
+  const summary = page.getByRole('region', { name: 'Weekly summary' });
+  await expect(summary).toContainText('Final record1–0');
+  await expect(summary).toContainText('Projected record1–1');
+  await expect(summary).toContainText('Leading live1 of 1');
+  await expect(summary).toContainText('Within 5 live1');
+  await expect(summary).toContainText('Excluded 2');
+  expect(await summary.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+});

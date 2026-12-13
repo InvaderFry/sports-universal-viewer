@@ -1,3 +1,4 @@
+import { WeekSummary } from './WeekSummary';
 import type { LeagueCard } from '../types';
 import { ago, errorText, inSeconds, marginText, projText, pts, signClass, statusLabel } from '../format';
 import { useScoreFlash } from '../hooks';
@@ -101,10 +102,13 @@ export function MatchupCard({ card, now, onOpen, week, plays = [] }: { card: Lea
 
 export function Overview({ cards, now, sort, onOpen, plays, week }: { cards: LeagueCard[]; now: number; sort: SortKey; onOpen: (leagueId: string) => void; plays: FeedPlay[]; week?: number }) {
   return (
-    <div className="grid">
-      {sortCards(cards, sort).map((c) => (
-        <MatchupCard key={`${c.leagueId}:${c.matchup?.scoringPeriodId ?? ''}`} card={c} now={now} plays={plays} week={week} onOpen={() => onOpen(c.leagueId)} />
-      ))}
-    </div>
+    <>
+      {week && <WeekSummary cards={cards} week={week} />}
+      <div className="grid">
+        {sortCards(cards, sort).map((c) => (
+          <MatchupCard key={`${c.leagueId}:${c.matchup?.scoringPeriodId ?? ''}`} card={c} now={now} plays={plays} week={week} onOpen={() => onOpen(c.leagueId)} />
+        ))}
+      </div>
+    </>
   );
 }

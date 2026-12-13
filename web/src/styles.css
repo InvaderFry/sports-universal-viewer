@@ -308,3 +308,18 @@ select, .btn {
 .proj.up, .pv.up { color: var(--up); font-weight: 600; }
 .proj.down, .pv.down { color: var(--down); font-weight: 600; }
 .pl-proj.down { color: var(--down); }
+
+.week-summary {
+  padding: 14px 16px;
+  margin-bottom: 14px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  color: var(--muted);
+}
+.week-stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; font-size: 13px; }
+.week-stats strong { display: block; color: var(--text); font-size: 22px; font-variant-numeric: tabular-nums; }
+.week-summary small { display: inline-block; margin-top: 8px; }
+@media (max-width: 540px) {
+  .week-stats { grid-template-columns: repeat(2, 1fr); }
+}
