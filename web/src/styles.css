@@ -323,3 +323,8 @@ select, .btn {
 @media (max-width: 540px) {
   .week-stats { grid-template-columns: repeat(2, 1fr); }
 }
+.watch { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line); font-size: 13px; overflow-wrap: anywhere; }
+.watch summary { cursor: pointer; line-height: 1.6; }
+.watch summary::marker { color: var(--accent); }
+.watch strong, .watch b { color: var(--text); }
+.watch span { display: block; padding-left: 16px; }

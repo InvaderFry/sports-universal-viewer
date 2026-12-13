@@ -260,3 +260,18 @@ test('weekly summary separates live, final and projected records on mobile', asy
   await expect(summary).toContainText('Excluded 2');
   expect(await summary.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
 });
+
+test('game to watch groups shared starters and ignores delayed NFL data', async ({ page }) => {
+  const games = [
+    card({ ...live, margin: -1 }),
+    card({ ...live, margin: 18 }, { leagueId: '2', leagueName: 'Office' }),
+    card({ ...live, nflStatusStale: true }, { leagueId: '3', leagueName: 'Delayed' }),
+  ];
+  await page.route('**/api/dashboard', route => route.fulfill({ json: dashboard(12, games) }));
+  await page.goto('/');
+  const pick = page.locator('details.watch');
+  await expect(pick).toContainText('2 leagues · 1 within 5 points');
+  await pick.locator('summary').click();
+  await expect(pick.locator('li').first()).toContainText('Office');
+  await expect(pick).not.toContainText('Delayed');
+});

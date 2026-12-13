@@ -1,3 +1,4 @@
+import { GameToWatch } from './GameToWatch';
 import type { LeagueCard, Matchup } from '../types';
 
 function record(margins: number[]) {
@@ -35,6 +36,7 @@ export function WeekSummary({ cards, week }: { cards: LeagueCard[]; week: number
       </div>
       {projections.length < games.length && <small>Projected record covers {projections.length} of {games.length} matchups. </small>}
       {excluded > 0 && <small>Excluded {excluded} with stale, missing or other-week scores.</small>}
+      <GameToWatch cards={cards} week={week} />
     </section>
   );
 }
