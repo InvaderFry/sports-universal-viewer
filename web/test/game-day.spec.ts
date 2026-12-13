@@ -557,3 +557,15 @@ test('compares matching league-weeks only and flags a partial prior season', asy
   await expect(page.locator('article').filter({ hasText: 'This season' })).toContainText('90.00 /');
   await expect(page.locator('article').filter({ hasText: 'Previous season' })).toContainText('70.00 /');
 });
+
+test('shows weekly score differences without changing the matchup score', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 810 });
+  const m = { ...live, me: { ...live.me, scoreDifference: { starters: 45, roster: 48, live: 49 } } };
+  await page.route('**/api/dashboard', route => route.fulfill({ json: dashboard(12, [card(m)]) }));
+  await page.goto('/');
+  await page.getByText('Check scores').click();
+  await page.getByText('Week 12 · ESPN totals differ').click();
+  await expect(page.locator('.score-check')).toContainText('Starters45.00');
+  await expect(page.locator('.score-check')).toContainText('Live total49.00');
+  await expect(page.locator('.scoreboard')).toContainText(live.me.points.toFixed(2));
+});

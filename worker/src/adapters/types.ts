@@ -64,6 +64,13 @@ export const TeamSideSchema = z.object({
   logoUrl: z.string().optional(),
   points: z.number(),
   pointsThisWeek: z.number(),
+  /** Comparable weekly values, only when ESPN sources disagree. */
+  scoreDifference: z.object({
+    starters: z.number().optional(),
+    roster: z.number().optional(),
+    period: z.number().optional(),
+    live: z.number().optional(),
+  }).optional(),
   projected: z.number().optional(),
   startersLeft: z.number().int(),
   startersPlaying: z.number().int(),

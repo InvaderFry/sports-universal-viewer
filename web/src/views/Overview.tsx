@@ -41,6 +41,7 @@ export function MatchupCard({ card, pinned, now, playTime = now, onOpen, week, p
         <span className="league">{card.leagueName}</span>
         {pinned && <span className="chip chip-accent">Pinned</span>}
         {card.scoringLabel && <span className="chip">{card.scoringLabel}</span>}
+        {(m?.me.scoreDifference || m?.opponent?.scoreDifference) && <span className="chip fresh-warn">Check scores</span>}
         {m?.roundLabel && <span className="chip chip-accent">{m.roundLabel}</span>}
         {m && week && m.scoringPeriodId !== week ? <span className="chip fresh-warn">Week {m.scoringPeriodId} scores</span> : null}
         {m?.nflStatusStale && <span className="chip fresh-warn">NFL status delayed</span>}

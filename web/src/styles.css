@@ -398,3 +398,7 @@ select, .btn {
 .compact .card { min-height: 0; padding: 9px 12px; gap: 2px; }
 .customize .metric { align-items: center; }
 .customize .metric button { min-width: 44px; min-height: 44px; margin: 2px; }
+.score-check { margin: 12px 0; padding: 0 12px; border: 1px solid var(--line); border-radius: var(--radius); overflow-wrap: anywhere; }
+.score-check summary { color: var(--text); font-weight: 600; cursor: pointer; padding: 12px 0; }
+.score-check > div { padding-bottom: 12px; }
+.score-check p { color: var(--muted); margin: 0 0 10px; }

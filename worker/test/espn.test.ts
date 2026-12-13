@@ -167,3 +167,37 @@ describe('parseEspnMatchup — bye / errors', () => {
     expect(() => parseEspnMatchup({}, summary, { myTeamId: '1', scoringPeriodId: 12, nfl })).toThrowError(/schedule/);
   });
 });
+
+describe('weekly score reconciliation', () => {
+  const summary = summarizeLeagueSettings(syntheticSettings({ twoWeekPlayoffs: true }));
+  const parse = (raw: ReturnType<typeof syntheticLive>) => parseEspnMatchup(raw, summary,
+    { myTeamId: '1', scoringPeriodId: raw.scoringPeriodId, nfl }).me;
+
+  it('compares to the cent without replacing the live total or counting bench players', () => {
+    const raw = syntheticLive();
+    const team = raw.schedule[1].away!;
+    team.totalPoints = 0;
+    team.totalPointsLive += 0.00001;
+    expect(parse(raw).scoreDifference).toBeUndefined();
+    team.totalPointsLive += 0.01;
+    const side = parse(raw);
+    expect(side.scoreDifference).toMatchObject({ live: side.points, starters: side.pointsThisWeek, roster: side.pointsThisWeek });
+    expect(side.points - side.pointsThisWeek).toBeCloseTo(0.01);
+  });
+
+  it('excludes cumulative playoff points and compares the correct scoring period', () => {
+    const raw = syntheticLive(16, 15, { prior: { me: 100, opp: 90 } });
+    const team = raw.schedule[1].away!;
+    expect(parse(raw).scoreDifference).toBeUndefined();
+    team.pointsByScoringPeriod!['16'] = 0;
+    expect(parse(raw).scoreDifference).toMatchObject({ period: 0, live: undefined });
+  });
+
+  it('uses a supplied weekly total when the roster is absent', () => {
+    const raw = syntheticLive();
+    const team = raw.schedule[1].away!;
+    Reflect.deleteProperty(team, 'rosterForCurrentScoringPeriod');
+    expect(parse(raw)).toMatchObject({ pointsThisWeek: team.totalPointsLive });
+    expect(parse(raw).scoreDifference).toBeUndefined();
+  });
+});
