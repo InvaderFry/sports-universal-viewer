@@ -148,6 +148,28 @@ test('shows a completed playoff week while the matchup is still open', async ({ 
   await expect(page.getByText('Up 13.80', { exact: true })).toBeVisible();
 });
 
+test('a playoff week without my team shows the round as over or not set, below live matchups', async ({ page }) => {
+  const summary = summarizeLeagueSettings(syntheticSettings());
+  const raw = syntheticLive(16, 16);
+  const withoutMe = { ...raw, schedule: raw.schedule.filter((e: any) => e.home?.teamId !== 1 && e.away?.teamId !== 1) };
+  const week16 = { ...nfl, week: 16 };
+  const out = parseEspnMatchup(withoutMe, summary, { myTeamId: '1', scoringPeriodId: 16, nfl: week16 });
+  const pending = parseEspnMatchup(withoutMe, summary, { myTeamId: '1', scoringPeriodId: 16, nfl });
+  const playing = parseEspnMatchup(raw, summary, { myTeamId: '1', scoringPeriodId: 16, nfl: week16 });
+  await page.route('**/api/dashboard*', (route) => route.fulfill({ json: dashboard(16, [
+    card(out, { leagueId: 'out', leagueName: 'Out League' }),
+    card(pending, { leagueId: 'later', leagueName: 'Later League' }),
+    card(playing, { leagueId: 'live', leagueName: 'Live League' }),
+  ]) }));
+  await page.goto('/');
+  await expect(page.getByText('No game this round')).toBeVisible();
+  await expect(page.getByText('Playoff matchup not set yet')).toBeVisible();
+  await expect(page.getByText(/Can't reach ESPN/)).toHaveCount(0);
+  await expect(page.locator('.card .league')).toHaveText(['Live League', 'Out League', 'Later League']);
+  await page.getByRole('button', { name: 'Out League matchup details' }).click();
+  await expect(page.getByText('Alpha: No playoff or consolation game for your team this round.')).toBeVisible();
+});
+
 test('shows team logos from the bundled copy, then ESPN, then a colour dot', async ({ page }) => {
   // 1×1 PNG stands in for a logo so the test never depends on ESPN.
   const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=', 'base64');

@@ -314,6 +314,8 @@ interface Adapter {
 - [x] Overtime estimates, To Win breakdowns, what-if calculator and experimental win chances.
 - [x] Rooting search, win impact, player exposure and interactive recap history.
 - [x] Seasonal background collection and opt-in alerts while the page is open.
+- [x] A playoff matchup period with no schedule entry for my team returns an empty card (`noMatchup: 'none'`, or `'pending'` for a round after the current NFL week) instead of a parse error and backoff.
+- [ ] Confirm with a live eliminated team whether ESPN omits the entry or creates a consolation matchup, and when ESPN creates next-round entries.
 - [ ] Validate live ESPN clock and score accuracy, deployed cron usage, notification permissions and fullscreen behavior on physical devices. Compare win estimates with historical outcomes.
 ### Season and history · v3.3
 

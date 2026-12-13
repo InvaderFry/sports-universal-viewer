@@ -86,6 +86,12 @@ export const MatchupSchema = z.object({
   matchupWeeks: z.array(z.number().int()).min(1),
   isPlayoff: z.boolean(),
   roundLabel: z.string().optional(),
+  /**
+   * Playoff period without a schedule entry for my team: 'pending' when the
+   * round starts after the current NFL week (ESPN may not have set it yet),
+   * otherwise 'none' (eliminated with no consolation game). Opponent is null.
+   */
+  noMatchup: z.enum(['pending', 'none']).optional(),
   me: TeamSideSchema,
   opponent: TeamSideSchema.nullable(),
   status: z.enum(['pre', 'live', 'final', 'unknown']),

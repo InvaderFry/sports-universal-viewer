@@ -49,8 +49,17 @@ export function gameWhen(g: NonNullable<PlayerSlot['game']>): string {
 }
 
 export function statusLabel(m: Matchup): string {
+  if (m.noMatchup === 'pending') return 'Not set';
+  if (m.noMatchup) return 'Done';
   if (m.scoringPeriodComplete) return 'Between weeks';
   return { final: 'Final', live: 'Live', pre: 'Upcoming', unknown: 'Status unknown' }[m.status];
+}
+
+/** Explains a playoff week without a matchup for my team. */
+export function noMatchupText(m: Matchup): string | undefined {
+  if (m.noMatchup === 'pending') return "ESPN hasn't set this playoff round yet. It usually appears after the previous round is scored.";
+  if (m.noMatchup) return 'No playoff or consolation game for your team this round.';
+  return undefined;
 }
 
 const INJURY: Record<string, string> = {

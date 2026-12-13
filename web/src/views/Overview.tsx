@@ -4,23 +4,10 @@ import { GameToWatch } from './GameToWatch';
 import { WinChance } from '../components/WinChance';
 import { WeekSummary } from './WeekSummary';
 import type { LeagueCard } from '../types';
-import { ago, errorText, inSeconds, marginText, projText, pts, signClass, statusLabel } from '../format';
+import { ago, errorText, inSeconds, marginText, noMatchupText, projText, pts, signClass, statusLabel } from '../format';
 import { useScoreFlash } from '../hooks';
 import { Delta } from '../components/Delta';
 import { lastPlayFor, type FeedPlay } from '../../../worker/src/feed';
-
-export type SortKey = 'margin' | 'projected' | 'league';
-
-export function sortCards(cards: LeagueCard[], key: SortKey, pinned: ReadonlySet<string> = new Set()): LeagueCard[] {
-  const score = (c: LeagueCard) => {
-    const m = c.matchup;
-    if (!m) return Infinity;
-    const v = key === 'projected' ? m.projectedMargin ?? m.margin : m.margin;
-    return Math.abs(v) + (m.status === 'final' ? 10_000 : 0); // finished games sink
-  };
-  return [...cards].sort((a, b) => Number(pinned.has(b.leagueId)) - Number(pinned.has(a.leagueId)) ||
-    (key === 'league' ? 0 : score(a) - score(b)));
-}
 
 function Freshness({ card, now }: { card: LeagueCard; now: number }) {
   const level = card.error ? 'bad' : card.stale ? 'warn' : 'ok';
@@ -48,7 +35,12 @@ export function MatchupCard({ card, pinned, now, playTime = now, onOpen, week, p
         {m && <span className={`status status-${m.status}`}>{statusLabel(m)}</span>}
       </div>
 
-      {m ? (
+      {m?.noMatchup ? (
+        <div className="unavailable">
+          <div className="unavailable-title">{m.noMatchup === 'pending' ? 'Playoff matchup not set yet' : 'No game this round'}</div>
+          <div className="muted">{m.me.name} · {noMatchupText(m)}</div>
+        </div>
+      ) : m ? (
         <>
           <div className={`margin ${m.margin > 0.005 ? 'up' : m.margin < -0.005 ? 'down' : ''}`}>{m.opponent ? marginText(m.margin) : 'Bye week'}</div>
           {proj && <div className={`proj ${signClass(m.projectedMargin)}`}>{proj}</div>}
