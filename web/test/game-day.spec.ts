@@ -610,12 +610,14 @@ test('forecast check scores saved snapshots of finished matchups only when asked
     return { ...m, status: 'pre', margin: 0, projectedMargin: 8, me: side(m.me), opponent: side(m.opponent!) };
   };
   const won = recordSample(recordSample(undefined, pregame(live), 'a', 2026), { ...live, status: 'final', margin: 12 }, 'b', 2026)!;
+  const lost = { ...won, matchupPeriodId: 11, final: { margin: -5, at: 'b' },
+    samples: [{ ...won.samples[0], stage: 'half', progress: 0.5, matchup: live }] };
   const open = recordSample(undefined, { ...pregame(live), matchupPeriodId: 13, scoringPeriodId: 13, matchupWeeks: [13] }, 'c', 2026)!;
   let requests = 0;
   await page.route('**/api/calibration', route => {
     requests++;
     return route.fulfill({ json: { generatedAt: now.toISOString(), leagues: [
-      { leagueId: '1', leagueName: 'Home League', season: 2026, records: [won, open] },
+      { leagueId: '1', leagueName: 'Home League', season: 2026, records: [won, lost, open] },
       { leagueId: '2', leagueName: 'Office', season: 2026, records: [], error: 'offline' },
     ] } });
   });
@@ -626,10 +628,35 @@ test('forecast check scores saved snapshots of finished matchups only when asked
   await page.getByRole('button', { name: 'Check forecasts' }).click();
   const check = page.locator('.forecast-check');
   await expect(check.getByText('Forecasts scored')).toBeVisible();
-  await expect(check.locator('.metric').first()).toContainText('1');
+  await expect(check.locator('.metric').first()).toContainText('2');
   await expect(check.getByText(/^Before kickoff · 1$/)).toBeVisible();
+  await expect(check.getByRole('status')).toContainText('Office');
+  await expect(check.locator('.metric', { hasText: 'Before kickoff' })).toContainText(/0\.\d{3} \/ 0\.0\d{2}/);
+  const stage = check.getByLabel('Forecast stage');
+  await stage.selectOption('pre');
   await expect(check.getByText('won 100%')).toBeVisible();
-  await expect(check.locator('.metric', { hasText: 'Brier' })).toContainText(/0\.\d{3} \/ 0\.0\d{2}/);
+  await expect(check.getByText(/Predicted [0-9]+%/)).toBeVisible();
+  await stage.selectOption('half');
+  await expect(check.getByText('won 0%')).toBeVisible();
+  await expect(check.getByText('won 100%')).toHaveCount(0);
+  await page.getByLabel('Explore').selectOption('1');
+  await expect(check.getByText('Forecasts scored')).toHaveCount(0);
+  expect(requests).toBe(1);
+  await check.getByRole('button', { name: 'Check forecasts' }).click();
+  await expect(check.getByText('Forecasts scored')).toBeVisible();
+  await expect(check.getByRole('status')).toHaveCount(0);
+});
+
+test('forecast check distinguishes unavailable leagues from empty history', async ({ page }) => {
+  await page.route('**/api/calibration', route => route.fulfill({ json: { generatedAt: now.toISOString(), leagues: [
+    { leagueId: '1', leagueName: 'Home League', season: 2026, records: [], error: 'offline' },
+  ] } }));
+  await page.route('**/api/dashboard*', route => route.fulfill({ json: dashboard(12, [card(live)]) }));
+  await page.goto('/#/season');
+  const check = page.locator('.forecast-check');
+  await check.getByRole('button', { name: 'Check forecasts' }).click();
+  await expect(check.getByRole('alert')).toContainText('Could not load forecasts for Home League');
+  await expect(check.getByText(/No finished matchups/)).toHaveCount(0);
 });
 
 test('forecast check explains when no matchup has finished yet', async ({ page }) => {

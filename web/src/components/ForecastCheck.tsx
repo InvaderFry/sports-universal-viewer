@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { calibrationReport, resolvedSamples, scoredForecasts, type CalibrationExport, type CalibrationReport } from '../../../worker/src/calibration';
+import { calibrationReport, resolvedSamples, scoredForecasts, type CalibrationExport, type ScoredForecast } from '../../../worker/src/calibration';
 import { forecast } from '../forecast';
 import type { Estimate, LeagueCard } from '../types';
 
@@ -34,37 +34,56 @@ const pct = (n: number | null) => n === null ? '–' : Math.round(n * 100) + '%'
  * league objects saved during live weeks. Runs only when asked.
  */
 export function ForecastCheck({ league }: { league: string }) {
-  const [state, setState] = useState<{ loading?: boolean; error?: string; report?: CalibrationReport; skipped?: number }>({});
+  const [state, setState] = useState<{ loading?: boolean; error?: string; rows?: ScoredForecast[]; skipped?: number; unavailable?: string[] }>({});
+  const [stage, setStage] = useState('');
   async function run() {
+    setStage('');
     setState({ loading: true });
     try {
-      const samples = resolvedSamples(await fetchCalibration(), league || undefined);
+      const data = await fetchCalibration();
+      const selected = data.leagues.filter(l => !league || l.leagueId === league);
+      const unavailable = selected.filter(l => l.error !== undefined).map(l => l.leagueName);
+      if (unavailable.length && unavailable.length === selected.length) {
+        setState({ error: 'Could not load forecasts for ' + unavailable.join(', ') + '. Try again.' });
+        return;
+      }
+      const samples = resolvedSamples({ ...data, leagues: selected.filter(l => l.error === undefined) });
       const wins = (await estimates(samples.map(s => s.card))).map(e => e?.win);
       const rows = scoredForecasts(samples, wins);
-      setState({ report: calibrationReport(rows), skipped: samples.length - rows.length });
+      setState({ unavailable, rows, skipped: samples.length - rows.length });
     } catch (e) {
       setState({ error: e instanceof Error ? e.message : 'Could not load saved forecasts.' });
     }
   }
-  const r = state.report;
+  const r = state.rows && calibrationReport(state.rows);
+  const stages = r?.stages.filter(s => s.count) ?? [];
+  const bands = stage && state.rows
+    ? calibrationReport(state.rows.filter(row => row.stage === stage)).bands
+    : r?.bands ?? [];
   return <article className="game-day-card forecast-check">
     <h2>Forecast check</h2>
     <p className="muted">Scores the experimental win chances on finished matchups. Snapshots are saved before kickoff and at about 25%, 50% and 75% of starter game time during live weeks. Lower Brier scores are better; always guessing 50% scores 0.250. The baseline turns ESPN's projected margin into a chance.</p>
     <button className="btn" disabled={state.loading} onClick={run}>{state.loading ? 'Checking…' : r ? 'Check again' : 'Check forecasts'}</button>
     {state.error && <p role="alert">{state.error}</p>}
-    {r && (r.count === 0 ? <p className="muted">No finished matchups with saved snapshots yet. Snapshots start with the next live week.</p> : <>
+    {!!state.unavailable?.length && <p role="status">Partial results. Forecasts unavailable for {state.unavailable.join(', ')}.</p>}
+    {!!state.skipped && <p className="muted">{state.skipped} snapshot{state.skipped === 1 ? '' : 's'} had no usable estimate.</p>}
+    {r && !r.count && !state.skipped && <p className="muted">No finished matchups with saved snapshots yet. Snapshots start with the next live week.</p>}
+    {r && r.count > 0 && <>
       <div className="metric"><span>Forecasts scored</span><b>{r.count}</b></div>
       <div className="metric"><span>Brier · model / baseline</span><b>{brier(r.brier)} / {brier(r.baselineBrier)}</b></div>
-      {!!state.skipped && <p className="muted">{state.skipped} snapshot{state.skipped === 1 ? '' : 's'} had no usable estimate.</p>}
       <h3>By stage</h3>
-      {r.stages.filter(s => s.count).map(s => <div key={s.stage} className="metric">
+      {stages.map(s => <div key={s.stage} className="metric">
         <span>{s.label} · {s.count}</span><b>{brier(s.brier)} / {brier(s.baselineBrier)}</b>
       </div>)}
       <h3>Predicted vs. actual</h3>
-      {r.bands.filter(b => b.count).map(b => <div key={b.from} className="metric">
-        <span>{Math.round(b.from * 100)}–{Math.round(b.to * 100)}% · {b.count}</span><b>won {pct(b.observed)}</b>
+      {stages.length > 1 && <label>Forecast stage <select className="week-select" value={stage} onChange={e => setStage(e.target.value)}>
+        <option value="">All stages</option>
+        {stages.map(s => <option key={s.stage} value={s.stage}>{s.label}</option>)}
+      </select></label>}
+      {bands.filter(b => b.count).map(b => <div key={b.from} className="metric">
+        <span>{Math.round(b.from * 100)}–{Math.round(b.to * 100)}% · {b.count}<br />Predicted {pct(b.predicted)}</span><b>won {pct(b.observed)}</b>
       </div>)}
-      <p className="muted">A well-calibrated band wins about as often as its range says. Small samples vary a lot; treat a season as a first look.</p>
-    </>)}
+      <p className="muted">Compare the average prediction with the win rate in each band. Each matchup can contribute one forecast per stage. Small samples vary a lot.</p>
+    </>}
   </article>;
 }
