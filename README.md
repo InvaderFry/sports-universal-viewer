@@ -27,6 +27,20 @@ web/
   src/views/Rooting.tsx   who to root for/against across leagues (uses worker/src/rooting.ts)
 ```
 
+## Game-day features
+
+- **Matchups** shows weekly records, live matchups within five points, and a game to watch. Expand the pick to see who plays for each side. Open a matchup and choose **Pin league** to move it ahead of other leagues on this device. The selected sort applies within each group.
+- **Check lineup** flags empty starter entries supplied by ESPN, missing scheduled games and pregame injury concerns. These warnings appear on refresh and link to the affected matchup. ESPN may omit empty slots entirely.
+- **To Win** separates remaining production by side. Open **What if?** to edit the remaining points per player for that matchup. Edits reset when you leave the view. Unedited estimates and scores continue updating.
+- **Rooting** supports search by name, position, team abbreviation or league. Choose **Most important** to rank players by how much six additional fantasy points in each affected league would change your combined expected wins. A gain of 12 percentage points in one league and a loss of 4 in another sum to +0.08 expected wins. A partial estimate includes only leagues with usable forecasts.
+- **Recap** charts the last 120 observed margin changes in order. Drag the slider or use arrow keys for scores and timestamps. The chart starts collecting on live refreshes and cannot reconstruct events between them.
+
+### Experimental win estimates
+
+The browser simulates 4,096 outcomes per fresh matchup and counts outright wins. Each remaining player's projection is scaled by the game clock. The model draws an independent Poisson number of scoring events with exponentially distributed sizes. Position sets the typical size, and the event rate preserves the remaining mean. A live defense uses the difference between its projection and points so far. Stable player seeds keep repeated calculations consistent.
+
+These estimates have not been calibrated on historical results. They omit correlations between teammates, game scripts and most negative scoring events. Results can differ from ESPN team projections. Stale or incomplete inputs, future playoff weeks and completed games suppress estimates. See [forecast.ts](web/src/forecast.ts) for the assumptions.
+
 ## Commands
 
 | Command | What it does |
