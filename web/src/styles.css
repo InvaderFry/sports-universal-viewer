@@ -340,3 +340,5 @@ select, .btn {
 .win-chance b { color: var(--text); }
 .chance-track { flex: 1; height: 6px; border-radius: 6px; overflow: hidden; background: var(--line); }
 .chance-track span { display: block; height: 100%; background: var(--accent); }
+.rt-search { min-width: 0; max-width: 100%; flex: 1 1 235px; font-size: 16px; padding: 8px; background: var(--surface); color: var(--text); border: 1px solid var(--line); border-radius: 8px; }
+.rt-recommend { margin-top: 8px; font-size: 13px; }

@@ -299,3 +299,25 @@ test('what-if edits use only remaining points, handle ties and reset', async ({ 
   await page.getByRole('button', { name: 'Reset estimates' }).click();
   await expect(result).toHaveText('Ahead by 1.75');
 });
+
+test('most important favors a close matchup over a blowout and supports search', async ({ page }) => {
+  const slot = live.me.starters.find(s => s.game?.state === 'in')!;
+  const starter = { ...slot, projected: 12, game: { ...slot.game!, state: 'pre' as const } };
+  const m = { ...live, margin: -10, me: { ...live.me, starters: [starter] },
+    opponent: { ...live.opponent!, starters: [] } };
+  const other = { ...m, me: m.opponent, opponent: m.me, margin: 90 };
+  await page.route('**/api/dashboard', route => route.fulfill({ json: dashboard(12, [
+    card(m), card(other, { leagueId: '2', leagueName: 'Office' }),
+  ]) }));
+  await page.goto('/');
+  await expect(page.locator('.win-chance')).toHaveCount(2);
+  await page.getByRole('link', { name: 'Rooting' }).click();
+  await page.getByLabel('Sort players').selectOption('importance');
+  await expect(page.locator('.rt-recommend')).toContainText('Root for');
+  await expect(page.locator('.impact-me')).toContainText(/\+\d+\.\d pp/);
+  const search = page.getByRole('searchbox');
+  await search.fill('nobody here');
+  await expect(page.getByText('No matches in this filter.')).toBeVisible();
+  await search.fill('OFFICE');
+  await expect(page.locator('.rt-row')).toHaveCount(1);
+});
