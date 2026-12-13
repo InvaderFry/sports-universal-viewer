@@ -1,4 +1,6 @@
-import { useMemo } from 'react';
+import { ExposurePanel } from '../components/ExposurePanel';
+import { importance, type WinImpact } from '../importance';
+import { useMemo, useState } from 'react';
 import type { LeagueCard } from '../types';
 import { buildRooting, filterRooting, gameKey, sortRooting, summarizeGame, type RootingFilter, type RootingPlayer, type RootingSort } from '../../../worker/src/rooting';
 import { gameWhen, injuryTag, one } from '../format';
@@ -44,7 +46,11 @@ function sides(p: RootingPlayer) {
   return { yours, theirs };
 }
 
-function Row({ p, showWeek }: { p: RootingPlayer; showWeek: boolean }) {
+function Row({ p, showWeek, impact }: {
+  p: RootingPlayer;
+  showWeek: boolean;
+  impact?: WinImpact;
+}) {
   const live = p.state === 'in';
   const split = p.conflicted ? sides(p) : undefined;
   return (
@@ -76,11 +82,20 @@ function Row({ p, showWeek }: { p: RootingPlayer; showWeek: boolean }) {
           <div className="pl-proj">{p.state === 'unknown' ? 'net so far' : p.state === 'post' || p.state === 'bye' ? 'net, final' : `net · ${one(p.swing)} swing left`}</div>
         </div>
       </div>
+      {impact && (
+        <div className="rt-recommend">
+          <b className={impact.total > 0.005 ? 'up' : impact.total < -0.005 ? 'down' : ''}>
+            {impact.total > 0.005 ? 'Root for' : impact.total < -0.005 ? 'Root against' : 'Little net change'}
+          </b> · {impact.total > 0 ? '+' : ''}{impact.total.toFixed(2)} expected wins
+          {impact.effects.size < p.impacts.length && <span className="fresh-warn"> · partial estimate</span>}
+        </div>
+      )}
       <div className="rt-impacts">
         {p.impacts.map((i) => (
           <span key={`${i.leagueId}:${i.side}`} className={`impact ${i.side === 'me' ? 'impact-me' : 'impact-opp'}`} title={`${i.side === 'me' ? 'Starts for you' : 'Starts against you'} (${i.slot}). You're ${i.margin >= 0 ? 'up' : 'down'} ${one(i.margin)} in this matchup.`}>
             <b>{signed(i.signed)}</b> {i.side === 'me' ? 'for you' : 'against you'} in {i.leagueName}
             {i.scoringLabel && <span className="muted"> · {i.scoringLabel}</span>}
+            {impact && <span> · {impact.effects.has(i) ? signed(100 * impact.effects.get(i)!) + ' pp' : 'no estimate'}</span>}
             {i.stale && <span className="fresh-warn"> · stale</span>}
           </span>
         ))}
@@ -91,9 +106,19 @@ function Row({ p, showWeek }: { p: RootingPlayer; showWeek: boolean }) {
 
 export function RootingView({ cards, week, currentWeek }: { cards: LeagueCard[]; week?: number; currentWeek?: number }) {
   const [filter, setFilter] = useStoredState<RootingFilter>('rooting-filter', 'remaining');
-  const [sort, setSort] = useStoredState<RootingSort>('rooting-sort', 'swing');
+  const [sort, setSort] = useStoredState<RootingSort | 'importance'>('rooting-sort', 'swing');
   const rooting = useMemo(() => buildRooting(cards, week), [cards, week]);
-  const shown = useMemo(() => sortRooting(filterRooting(rooting.players, filter), sort), [rooting, filter, sort]);
+  const [query, setQuery] = useState('');
+  const impacts = useMemo(() => sort === 'importance' ? importance(cards, rooting.players) : undefined, [cards, rooting, sort]);
+  const shown = useMemo(() => {
+    const term = query.trim().toLowerCase();
+    const players = filterRooting(rooting.players, filter).filter(p =>
+      !term || [p.name, p.nflTeam, p.position, ...p.impacts.map(i => i.leagueName)].some(v => v.toLowerCase().includes(term)));
+    if (sort !== 'importance') return sortRooting(players, sort);
+    const rank = (p: RootingPlayer) => Math.abs(impacts?.get(p)?.total ?? 0);
+    return sortRooting(players, 'swing').sort((a, b) =>
+      Number(impacts?.has(b)) - Number(impacts?.has(a)) || rank(b) - rank(a));
+  }, [rooting, filter, sort, impacts, query]);
   const delayed = cards.filter(({ matchup }) => matchup?.nflStatusStale && (!week || matchup.scoringPeriodId === week));
   const c = rooting.counts;
   const filters: [RootingFilter, string][] = [
@@ -111,6 +136,7 @@ export function RootingView({ cards, week, currentWeek }: { cards: LeagueCard[];
         {rooting.staleLeagues.length > 0 && <span className="fresh-warn"> Stale scores: {rooting.staleLeagues.join(', ')}.</span>}
         {delayed.length > 0 && <span className="fresh-warn"> NFL game status delayed: {delayed.map((c) => c.leagueName).join(', ')}.</span>}
       </div>
+      {currentWeek ? <ExposurePanel cards={cards} week={currentWeek} /> : null}
       <div className="rt-controls">
         <div className="seg" role="tablist" aria-label="Filter players">
           {filters.map(([k, label]) => (
@@ -119,8 +145,11 @@ export function RootingView({ cards, week, currentWeek }: { cards: LeagueCard[];
             </button>
           ))}
         </div>
-        <select value={sort} onChange={(e) => setSort(e.target.value as RootingSort)} aria-label="Sort players">
+        <input className="rt-search" type="search" aria-label="Search players" placeholder="Player, team, position or league"
+          value={query} onChange={e => setQuery(e.target.value)} />
+        <select value={sort} onChange={(e) => setSort(e.target.value as typeof sort)} aria-label="Sort players">
           <option value="swing">Most swing left</option>
+          <option value="importance">Most important</option>
           <option value="net">Biggest net so far</option>
           <option value="kickoff">Kickoff time</option>
           <option value="game">NFL game</option>
@@ -128,12 +157,17 @@ export function RootingView({ cards, week, currentWeek }: { cards: LeagueCard[];
           <option value="name">Player name (A–Z)</option>
         </select>
       </div>
+      {impacts && <p className="muted rt-summary">
+        If a player scores 6 extra fantasy points in each league, how much do your win chances change?
+        Each league shows percentage points (pp). A player starting on both sides of the same matchup cancels out. Players are ranked by the size of the combined change in expected wins.
+        These estimates are experimental. Players without estimates appear last.
+      </p>}
       {shown.length === 0 ? (
-        <p className="muted">{filter === 'live' ? 'No one you care about is playing right now.' : filter === 'conflicts' ? 'No player is on both sides this week.' : 'Nothing to show.'}</p>
+        <p className="muted">{query.trim() ? 'No matches in this filter.' : filter === 'live' ? 'No one you care about is playing right now.' : filter === 'conflicts' ? 'No player is on both sides this week.' : 'Nothing to show.'}</p>
       ) : (
         <div className="rt-list">
           {shown.map((p, i) => {
-            const row = <Row key={`${p.scoringPeriodId}:${p.key}`} p={p} showWeek={Boolean(currentWeek && p.scoringPeriodId !== currentWeek)} />;
+            const row = <Row key={`${p.scoringPeriodId}:${p.key}`} p={p} impact={impacts?.get(p)} showWeek={Boolean(currentWeek && p.scoringPeriodId !== currentWeek)} />;
             // Sorted by team or game, the list is already grouped: head each group.
             const groupOf = sort === 'team' ? (x: RootingPlayer) => x.nflTeam : sort === 'game' ? gameKey : undefined;
             if (!groupOf || (i > 0 && groupOf(shown[i - 1]) === groupOf(p))) return row;

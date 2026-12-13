@@ -1,3 +1,5 @@
+import { WinChance } from '../components/WinChance';
+import { WeekSummary } from './WeekSummary';
 import type { LeagueCard } from '../types';
 import { ago, errorText, inSeconds, marginText, projText, pts, signClass, statusLabel } from '../format';
 import { useScoreFlash } from '../hooks';
@@ -6,15 +8,15 @@ import { lastPlayFor, type FeedPlay } from '../../../worker/src/feed';
 
 export type SortKey = 'margin' | 'projected' | 'league';
 
-export function sortCards(cards: LeagueCard[], key: SortKey): LeagueCard[] {
-  if (key === 'league') return cards;
+export function sortCards(cards: LeagueCard[], key: SortKey, pinned: ReadonlySet<string> = new Set()): LeagueCard[] {
   const score = (c: LeagueCard) => {
     const m = c.matchup;
     if (!m) return Infinity;
     const v = key === 'projected' ? m.projectedMargin ?? m.margin : m.margin;
     return Math.abs(v) + (m.status === 'final' ? 10_000 : 0); // finished games sink
   };
-  return [...cards].sort((a, b) => score(a) - score(b));
+  return [...cards].sort((a, b) => Number(pinned.has(b.leagueId)) - Number(pinned.has(a.leagueId)) ||
+    (key === 'league' ? 0 : score(a) - score(b)));
 }
 
 function Freshness({ card, now }: { card: LeagueCard; now: number }) {
@@ -25,7 +27,7 @@ function Freshness({ card, now }: { card: LeagueCard; now: number }) {
   return <span className={`fresh fresh-${level}`}>{text}</span>;
 }
 
-export function MatchupCard({ card, now, onOpen, week, plays = [] }: { card: LeagueCard; now: number; onOpen: () => void; week?: number; plays?: FeedPlay[] }) {
+export function MatchupCard({ card, pinned, now, onOpen, week, plays = [] }: { card: LeagueCard; pinned: boolean; now: number; onOpen: () => void; week?: number; plays?: FeedPlay[] }) {
   const m = card.matchup;
   const flash = useScoreFlash(m?.me.points, m?.opponent?.points);
   const proj = m ? projText(m.projectedMargin) : null;
@@ -34,6 +36,7 @@ export function MatchupCard({ card, now, onOpen, week, plays = [] }: { card: Lea
     <button className={`card ${flash ? `flash-${flash}` : ''}`} onClick={onOpen} disabled={!m} aria-label={`${card.leagueName} matchup details`}>
       <div className="card-head">
         <span className="league">{card.leagueName}</span>
+        {pinned && <span className="chip chip-accent">Pinned</span>}
         {card.scoringLabel && <span className="chip">{card.scoringLabel}</span>}
         {m?.roundLabel && <span className="chip chip-accent">{m.roundLabel}</span>}
         {m && week && m.scoringPeriodId !== week ? <span className="chip fresh-warn">Week {m.scoringPeriodId} scores</span> : null}
@@ -45,6 +48,7 @@ export function MatchupCard({ card, now, onOpen, week, plays = [] }: { card: Lea
         <>
           <div className={`margin ${m.margin > 0.005 ? 'up' : m.margin < -0.005 ? 'down' : ''}`}>{m.opponent ? marginText(m.margin) : 'Bye week'}</div>
           {proj && <div className={`proj ${signClass(m.projectedMargin)}`}>{proj}</div>}
+          <WinChance card={card} />
           <div className="teams">
             <div className="side">
               <div className="tname">{m.me.name}</div>
@@ -99,12 +103,15 @@ export function MatchupCard({ card, now, onOpen, week, plays = [] }: { card: Lea
   );
 }
 
-export function Overview({ cards, now, sort, onOpen, plays, week }: { cards: LeagueCard[]; now: number; sort: SortKey; onOpen: (leagueId: string) => void; plays: FeedPlay[]; week?: number }) {
+export function Overview({ cards, now, pinned, onOpen, plays, week }: { cards: LeagueCard[]; now: number; pinned: ReadonlySet<string>; onOpen: (leagueId: string) => void; plays: FeedPlay[]; week?: number }) {
   return (
-    <div className="grid">
-      {sortCards(cards, sort).map((c) => (
-        <MatchupCard key={`${c.leagueId}:${c.matchup?.scoringPeriodId ?? ''}`} card={c} now={now} plays={plays} week={week} onOpen={() => onOpen(c.leagueId)} />
-      ))}
-    </div>
+    <>
+      {week && <WeekSummary cards={cards} week={week} />}
+      <div className="grid">
+        {cards.map((c) => (
+          <MatchupCard key={`${c.leagueId}:${c.matchup?.scoringPeriodId ?? ''}`} card={c} pinned={pinned.has(c.leagueId)} now={now} plays={plays} week={week} onOpen={() => onOpen(c.leagueId)} />
+        ))}
+      </div>
+    </>
   );
 }

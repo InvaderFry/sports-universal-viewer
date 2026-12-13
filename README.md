@@ -1,9 +1,9 @@
 # Fantasy Hub
 
 All of my fantasy football matchups (ESPN first, then Sleeper and Yahoo) on one screen, with live scores.
-It runs on Cloudflare Workers Free with Durable Objects, behind Cloudflare Access. The build plan is [docs/PLAN.md](docs/PLAN.md) (v3.1).
+It runs on Cloudflare Workers Free with Durable Objects, behind Cloudflare Access. The build plan is [docs/PLAN.md](docs/PLAN.md) (v3.2).
 
-**Status: Phases 1–3 done** (personal v1, cross-league rooting view, big-play feed, historical weeks). The front Worker verifies the Access JWT. One Durable Object per league holds its snapshot, last-good result, backoff state, and weekly recap history. The React PWA includes matchup details, a To Win view, and game-day recaps. **Setting it up?** Follow the click-by-click [setup guide](docs/SETUP-GUIDE.md). The [developer guide](docs/SETUP.md) covers local tooling.
+**Phases 1–3 implemented for ESPN** (personal v1, cross-league rooting view, big-play feed, historical weeks). The front Worker verifies the Access JWT. One Durable Object per league holds its snapshot, last-good result, backoff state, and weekly recap history. The React PWA includes matchup details, a To Win view, and game-day recaps. **Setting it up?** Follow the click-by-click [setup guide](docs/SETUP-GUIDE.md). The [developer guide](docs/SETUP.md) covers local tooling.
 
 ```
 worker/
@@ -26,6 +26,23 @@ web/
   src/views/Plays.tsx     big-play feed
   src/views/Rooting.tsx   who to root for/against across leagues (uses worker/src/rooting.ts)
 ```
+
+## Game-day features
+
+- **TV** requests fullscreen and enlarges scores on wide displays. Use **Exit TV** or Escape to return. If the browser blocks fullscreen, the larger layout still works in the current window.
+- **Player exposure** in Rooting shows which players you roster, start and face across leagues. Expand a player to see the league names. The rostered percentage includes bench players and uses only fresh leagues for the selected week.
+
+- **Matchups** shows weekly records, live matchups within five points, and a game to watch. Expand the pick to see who plays for each side. Open a matchup and choose **Pin league** to move it ahead of other leagues on this device. The selected sort applies within each group.
+- **Check lineup** flags empty starter entries supplied by ESPN, missing scheduled games and pregame injury concerns. These warnings appear on refresh and link to the affected matchup. ESPN may omit empty slots entirely.
+- **To Win** separates remaining production by side. Open **What if?** to edit the remaining points per player for that matchup. Edits reset when you leave the view. Unedited estimates and scores continue updating.
+- **Rooting** supports search by name, position, team abbreviation or league. Choose **Most important** to rank players by how much six additional fantasy points in each affected league would change your combined expected wins. A gain of 12 percentage points in one league and a loss of 4 in another sum to +0.08 expected wins. If a player starts on both sides of one matchup, adding six points to each side leaves that margin unchanged. A partial estimate excludes leagues without usable estimates.
+- **Recap** charts the last 120 observed margin changes in order. Drag the slider or use arrow keys for scores and timestamps. The chart starts collecting on live refreshes and cannot reconstruct events between them.
+
+### Experimental win estimates
+
+A browser Web Worker simulates 4,096 outcomes per fresh matchup and counts outright wins. Each remaining player's projection is scaled by the game clock. The model draws an independent Poisson number of scoring events with exponentially distributed sizes. Position sets the typical size, and the event rate preserves the remaining mean. A live defense uses the difference between its projection and points so far. Stable player seeds keep repeated calculations consistent.
+
+If the browser blocks the Web Worker or it takes over one second, the dashboard still displays scores without estimates for that refresh. These estimates have not been calibrated on historical results. They omit correlations between teammates, game scripts and most negative scoring events. Results can differ from ESPN team projections. Stale or incomplete inputs, future playoff weeks and completed games suppress estimates. See [forecast.ts](web/src/forecast.ts) for the assumptions.
 
 ## Commands
 
@@ -53,3 +70,15 @@ web/
 | `GET /api/phase0/settings` | Every league's playoff format, teams and scoring. |
 | `GET /api/raw/espn/:leagueId` | ESPN's raw JSON (for checking the field mapping). |
 | `GET /api/login` | Re-runs the Access login (used when the session expires inside the PWA). |
+
+## Background score collection
+
+Deploying the included Wrangler configuration schedules a check every two minutes from September through January (UTC). The production Worker checks the cached NFL scoreboard even when the dashboard is closed. It refreshes configured current-season ESPN leagues during regular-season games, starting up to 15 minutes before kickoff and including final checks through six hours after kickoff. Live games always qualify. The existing league cache, upstream backoff and owner storage are shared with dashboard requests.
+
+This adds scheduled Worker and Durable Object usage and can increase ESPN requests. Set `BACKGROUND_SCORES = "false"` in `worker/wrangler.toml` before deploying to skip collection. Remove the cron entry as well to stop scheduled invocations. Local replay and incomplete production configurations skip collection. Changes between snapshots may still be combined or missed.
+
+## Game-day alerts
+
+Open **Game-day alerts** and check **Enable alerts**. Choose leagues and events on each device. Alerts appear inside the app by default. The separate device notification button requests browser permission and can show scores on the lock screen. Preferences stay in local storage. Alert history lasts only for the current session and is cleared when leaving the live week.
+
+Alerts compare each league’s latest reliable snapshot with its previous reliable snapshot while the page is open. After an outage, the app can report a change still visible on recovery. It cannot reconstruct temporary leads that reversed between updates. The initial snapshot, historical weeks, simulation, replay and stale results do not generate alerts. Background collection records scores while the app is closed, but it does not send web push notifications. Browser polling pauses while hidden.

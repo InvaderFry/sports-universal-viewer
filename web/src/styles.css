@@ -308,3 +308,75 @@ select, .btn {
 .proj.up, .pv.up { color: var(--up); font-weight: 600; }
 .proj.down, .pv.down { color: var(--down); font-weight: 600; }
 .pl-proj.down { color: var(--down); }
+
+.week-summary {
+  padding: 14px 16px;
+  margin-bottom: 14px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  color: var(--muted);
+}
+.week-stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; font-size: 13px; }
+.week-stats strong { display: block; color: var(--text); font-size: 22px; font-variant-numeric: tabular-nums; }
+.week-summary small { display: inline-block; margin-top: 8px; }
+@media (max-width: 540px) {
+  .week-stats { grid-template-columns: repeat(2, 1fr); }
+}
+.watch { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line); font-size: 13px; overflow-wrap: anywhere; }
+.watch summary { cursor: pointer; line-height: 1.6; }
+.watch summary::marker { color: var(--accent); }
+.watch strong, .watch b { color: var(--text); }
+.watch span { display: block; padding-left: 16px; }
+.scenario { margin-top: 16px; font-size: 14px; }
+.scenario summary { cursor: pointer; color: var(--accent); font-weight: 600; }
+.scenario p { color: var(--muted); }
+.scenario fieldset { padding: 8px 0; border: 0; margin: 0; min-width: 0; }
+.scenario legend, .scenario output { font-weight: 700; }
+.scenario label, .scenario > div { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 4px 0; flex-wrap: wrap; }
+.scenario input { width: 96px; font-size: 16px; padding: 7px; background: var(--surface-2); color: var(--text); border: 1px solid var(--line); border-radius: 6px; }
+
+.win-chance { display: flex; align-items: center; gap: 12px; margin: 8px 0; font-size: 13px; color: var(--muted); }
+.win-chance b { color: var(--text); }
+.chance-track { flex: 1; height: 6px; border-radius: 6px; overflow: hidden; background: var(--line); }
+.chance-track span { display: block; height: 100%; background: var(--accent); }
+.rt-search { min-width: 0; max-width: 100%; flex: 1 1 235px; font-size: 16px; padding: 8px; background: var(--surface); color: var(--text); border: 1px solid var(--line); border-radius: 8px; }
+.rt-recommend { margin-top: 8px; font-size: 13px; }
+.margin-history { margin: 12px 0; font-size: 13px; font-variant-numeric: tabular-nums; }
+.margin-history figcaption { font-weight: 600; }
+.margin-history svg, .margin-history input { display: block; width: 100%; margin: 6px 0; accent-color: var(--accent); }
+.lineup-check { margin-top: 10px; border-left: 3px solid var(--warn); padding-left: 10px; font-size: 14px; color: var(--text); }
+.lineup-check a { color: var(--warn); font-weight: 600; }
+.lineup-check ul { margin: 4px 0; padding-left: 18px; }
+.alerts { margin-bottom: 12px; font-size: 14px; }
+.alerts summary { cursor: pointer; color: var(--muted); padding: 6px 0; }
+.alerts label { display: block; padding: 6px 0; cursor: pointer; }
+.alert-options { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr)); gap: 10px; margin: 10px 0; }
+.alert-options fieldset { min-width: 0; overflow-wrap: anywhere; border: 1px solid var(--line); border-radius: 8px; }
+.alert-list { background: var(--surface); padding: 12px; border-left: 3px solid var(--accent); }
+.alert-list a { display: block; color: var(--text); padding-bottom: 10px; }
+
+.tv { max-width: none; }
+.tv-toggle[aria-pressed=true] { color: var(--accent); }
+@media (min-width: 800px) {
+  .tv .grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 440px), 1fr)); gap: 20px; }
+  .tv .card { padding: 20px; gap: 10px; }
+  .tv .score, .tv .week-stats strong { font-size: clamp(32px, 2.5vw, 58px); }
+  .tv .margin { font-size: clamp(38px, 3.3vw, 72px); }
+  .tv .league, .tv .rt-name, .tv .game-day-card h2 { font-size: clamp(20px, 1.4vw, 36px); }
+  .tv :is(.status, .tname, .left, .win-chance, .proj, .week-stats, .watch, .card-foot, .lastplay, .pl-sub, .impact, .game-day-list, .tab) {
+    font-size: clamp(16px, 1.1vw, 26px);
+  }
+  .tv .tabs { flex-wrap: wrap; }
+  .tv .side { min-width: 0; }
+}
+@media (max-width: 380px) {
+  .top { flex-wrap: wrap; }
+}
+.exposure { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 4px 14px; margin: 0 0 12px; font-size: 14px; }
+.exposure summary { cursor: pointer; padding: 10px 0; }
+.exposure > summary { font-weight: 600; }
+.exposure select { margin-bottom: 10px; max-width: 100%; }
+.exposure details { border-top: 1px solid var(--line); }
+.exposure p { margin: 0 0 10px; overflow-wrap: anywhere; }
+.exposure span { display: block; color: var(--muted); margin: 3px 0 0 16px; font-variant-numeric: tabular-nums; }

@@ -73,7 +73,7 @@ function placeholderCard(league: LeagueConfig, error: 'timeout' | 'upstream'): C
  * its last-good data (via peek) or matchup: null, so every configured league
  * always gets a card (plan §3.3).
  */
-async function leagueCard(env: Env, ctx: Ctx, league: LeagueConfig, week: number | undefined, simulate?: Simulate): Promise<CardResult> {
+export async function leagueCard(env: Env, ctx: Ctx, league: LeagueConfig, week: number | undefined, simulate?: Simulate): Promise<CardResult> {
   const creds = ctx.credsFor('espn');
   const stub = leagueStub(env, ctx, league);
   const req = { league, ...(week ? { week } : {}), ...(simulate ? { simulate } : {}) };

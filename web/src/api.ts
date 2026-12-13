@@ -1,4 +1,4 @@
-import type { Dashboard } from './types';
+import type { Dashboard, Estimate } from './types';
 import type { FeedEvent } from '../../worker/src/feed';
 import type { MatchupRecap } from '../../worker/src/recap';
 
@@ -37,10 +37,37 @@ export async function fetchDashboard(opts: { simulate?: string; week?: number } 
     if (res.status === 401) throw new LoginRequired();
     throw new Error(`Server error ${res.status}`);
   }
-  return res.json();
+  const data: DashboardData = await res.json();
+  return withEstimates(data);
 }
 
 /** Goes to the network (the service worker ignores /api/*), so Access can log in again. */
 export function relogin() {
   window.location.href = '/api/login';
+}
+
+// One short-lived worker per snapshot. Bind results to this response before
+// React Query shares its objects across renders and alert comparisons.
+async function withEstimates(data: DashboardData): Promise<DashboardData> {
+  if (!data.leagues.some(c => !c.stale && c.matchup && ['pre', 'live'].includes(c.matchup.status))) return data;
+  let worker: Worker | undefined;
+  let timer: number | undefined;
+  try {
+    const runner = new Worker(new URL('./forecast.worker.ts', import.meta.url), { type: 'module' });
+    worker = runner;
+    const results = await new Promise<(Estimate | undefined)[]>((resolve, reject) => {
+      timer = window.setTimeout(reject, 1000);
+      runner.onerror = reject;
+      runner.onmessageerror = reject;
+      runner.onmessage = event => resolve(event.data);
+      runner.postMessage(data.leagues);
+    });
+    return { ...data, leagues: data.leagues.map((card, i) => ({ ...card, estimate: results[i] })) };
+  } catch {
+    // Show scores even when the browser blocks workers or simulation times out.
+    return data;
+  } finally {
+    clearTimeout(timer);
+    worker?.terminate();
+  }
 }

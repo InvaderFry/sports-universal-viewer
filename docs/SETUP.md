@@ -90,6 +90,14 @@ Simplest: set `LEAGUE_IDS` to your league numbers (`467688, 1432513303`). Team, 
 `myTeamId` can stay `""`: the Worker then finds your team by matching your SWID to team owners.
 `/api/phase0/settings` lists every team, and `isMineBySwid` shows which one it matched. Set the ID explicitly once confirmed.
 
+### Background score collection
+
+Review `worker/wrangler.toml` before deploying. The default production configuration enables `BACKGROUND_SCORES` and a two-minute cron trigger from September through January UTC. The schedule uses the existing owner secrets and league settings. No extra service is required.
+
+- To skip collection, set `BACKGROUND_SCORES = "false"`. To stop scheduled invocations as well, set `crons = []` under `[triggers]`. Redeploy and verify the trigger list in Cloudflare.
+- To verify collection, check scheduled events and Worker logs during a regular-season game. Close the dashboard for several minutes, then check the league update times and recorded score changes on return. Monitor request, CPU, duration and write usage. See [the plan](PLAN.md#32-background-score-collection) for game windows.
+- Scheduled refreshes collect scores independently of browser permissions. Notifications compare live updates while the page is open. Replay and local development skip scheduled collection.
+
 ## 6. Local dev and fixtures
 
 ### Tools (WSL / Linux / macOS)

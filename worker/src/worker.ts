@@ -1,3 +1,5 @@
+import { collectScores } from './background';
+import type { Env } from './env';
 // Main entry: API (index.ts) + embedded web app + Durable Object classes.
 import app from './index';
 import { STATIC, BUILT } from './static.gen';
@@ -34,4 +36,9 @@ app.get('*', (c) => {
   return c.text('Not found', 404);
 });
 
-export default app;
+export default {
+  fetch: app.fetch,
+  async scheduled(event: ScheduledController, env: Env) {
+    await collectScores(env, event.scheduledTime);
+  },
+};

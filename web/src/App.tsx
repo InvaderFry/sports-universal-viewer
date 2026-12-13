@@ -1,7 +1,8 @@
+import { Alerts } from './components/Alerts';
 import { useEffect, useMemo, useState } from 'react';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { fetchDashboard, LoginRequired, relogin, SetupNeeded } from './api';
-import { useHashRoute, useNow, useStoredState, useTheme, useWakeLock, type ThemeChoice } from './hooks';
+import { useTvMode, useHashRoute, useNow, useStoredState, useTheme, useWakeLock, type ThemeChoice } from './hooks';
 import { groupFeed } from '../../worker/src/feed';
 import { Overview, sortCards, type SortKey } from './views/Overview';
 import { MatchupView } from './views/Matchup';
@@ -29,6 +30,7 @@ export function App() {
   const hash = useHashRoute();
   const [sort, setSort] = useStoredState<SortKey>('sort', 'margin');
   const wake = useWakeLock();
+  const tv = useTvMode();
   const [theme, cycleTheme] = useTheme();
   /** undefined = the current week (live); a number = a past week. */
   const [week, setWeek] = useState<number | undefined>(undefined);
@@ -60,7 +62,15 @@ export function App() {
   const cards = useMemo(() => q.data?.leagues.map((card) => q.isError ? { ...card, stale: true } : card) ?? [], [q.data?.leagues, q.isError]);
   const feed = q.data?.feed ?? [];
   const plays = useMemo(() => groupFeed(feed), [feed]);
-  const ordered = sortCards(cards, sort);
+  const [pinList, setPinList] = useStoredState<string>('pinned-leagues', '');
+  const pinned = new Set(pinList.split(',').filter(Boolean));
+  const togglePin = (id: string) => {
+    const next = new Set(pinned);
+    if (next.has(id)) next.delete(id);
+    else next.add(id);
+    setPinList([...next].join(','));
+  };
+  const ordered = sortCards(cards, sort, pinned);
   const detailId = hash.startsWith('#/m/') ? decodeURIComponent(hash.slice(4)) : null;
   const detailIdx = detailId ? ordered.findIndex((c) => c.leagueId === detailId) : -1;
   const open = (id: string) => (window.location.hash = `#/m/${encodeURIComponent(id)}`);
@@ -68,6 +78,7 @@ export function App() {
   const view: View = hash === '#/rooting' ? 'rooting' : hash === '#/plays' ? 'plays'
     : hash === '#/to-win' ? 'to-win' : hash === '#/recap' ? 'recap' : detailIdx >= 0 ? 'detail' : 'overview';
   const pastWeek = week !== undefined;
+  const alertWeek = q.data?.nflWeek || currentWeek;
   const shownWeek = week ?? (q.isPlaceholderData ? currentWeek : q.data?.nflWeek) ?? currentWeek;
   const weeks = currentWeek ? Array.from({ length: currentWeek }, (_, i) => currentWeek - i) : [];
 
@@ -89,7 +100,7 @@ export function App() {
   );
 
   return (
-    <div className="app">
+    <div className={tv.active ? "app tv" : "app"}>
       <header className="top">
         <div className="brand">
           <span className="hide-sm">Fantasy Hub </span>
@@ -111,6 +122,9 @@ export function App() {
           ) : null}
         </div>
         <div className="controls">
+          <button className="btn tv-toggle" aria-label="TV mode" aria-pressed={tv.active} onClick={tv.toggle}>
+            {tv.active ? "Exit TV" : "TV"}
+          </button>
           {wake.supported && (
             <button className={`btn ${wake.on ? 'btn-on' : ''}`} onClick={wake.toggle} aria-pressed={wake.on} title="Keep the screen on" aria-label="Keep the screen on">
               <span aria-hidden="true">☕︎</span>
@@ -177,6 +191,10 @@ export function App() {
         <div className="banner banner-warn">Can't reach the server ({String((q.error as Error).message)}). Showing the last data, retrying.</div>
       )}
 
+      {!pastWeek && !SIMULATE && !q.isPlaceholderData && !q.data?.replay && alertWeek ? (
+        <Alerts key={alertWeek} cards={cards} week={alertWeek} />
+      ) : null}
+
       <main aria-busy={q.isPending || q.isPlaceholderData}>
         {q.isPending || q.isPlaceholderData ? (
           <div className="grid" role="status" aria-label="Loading matchups">
@@ -196,6 +214,8 @@ export function App() {
           <MatchupView
             key={`${ordered[detailIdx].leagueId}:${ordered[detailIdx].matchup?.scoringPeriodId ?? ''}`}
             card={ordered[detailIdx]}
+            pinned={pinned.has(ordered[detailIdx].leagueId)}
+            onPin={() => togglePin(ordered[detailIdx].leagueId)}
             now={now}
             week={shownWeek ?? undefined}
             onBack={back}
@@ -203,7 +223,7 @@ export function App() {
             onNext={detailIdx < ordered.length - 1 ? () => open(ordered[detailIdx + 1].leagueId) : undefined}
           />
         ) : (
-          <Overview cards={cards} now={now} sort={sort} onOpen={open} plays={pastWeek ? [] : plays} week={shownWeek ?? undefined} />
+          <Overview cards={ordered} now={now} pinned={pinned} onOpen={open} plays={pastWeek ? [] : plays} week={shownWeek ?? undefined} />
         )}
       </main>
     </div>

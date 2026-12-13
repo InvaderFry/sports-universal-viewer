@@ -1,3 +1,5 @@
+import { changes } from '../../web/src/alerts';
+import { forecast } from '../../web/src/forecast';
 import { describe, expect, it } from 'vitest';
 import type { LeagueCard, LeagueConfig, Matchup, NflState, PlayerSlot } from '../src/adapters/types';
 import type { Env } from '../src/env';
@@ -42,8 +44,14 @@ describe('Game-day views', () => {
       card(tied, { leagueId: '2' }), card(down), card(matchup(10, 12, 'final')), card(matchup(10, 11)),
     ], 12);
     expect(scenarios.map((s) => s.card.leagueId)).toEqual(['1', '2']);
-    expect(scenarios[0]).toMatchObject({ swing: 7.5, pointsToLead: 3.26 });
-    expect(scenarios[1]).toMatchObject({ pointsToLead: 0.01, incompleteProjection: true });
+    expect(scenarios[0]).toMatchObject({ swing: 7.5, pointsToLead: 3.26, myEstimate: 7.5, theirEstimate: 0, target: 3.26 });
+    expect(scenarios[1]).toMatchObject({ pointsToLead: 0.01, incompleteProjection: true, myEstimate: undefined, theirEstimate: 0 });
+  });
+
+  it('accounts for opponent production when calculating a lead target', () => {
+    const game = matchup(-3.25);
+    game.opponent!.starters = [player];
+    expect(winScenarios([card(game)])[0]).toMatchObject({ theirEstimate: 7.5, target: 10.76 });
   });
 
   it('marks same-week stale impacts and excludes a previous week from Rooting', () => {
@@ -156,4 +164,83 @@ describe('Stored recap history', () => {
     expect(response.status).toBe(200);
     expect(await response.json()).toMatchObject({ nflWeek: 12, recaps: { '1': { finalMargin: -7, leadChangeCount: 1 } } });
   });
+});
+
+describe('win estimates', () => {
+  it('uses stable draws and responds monotonically to score changes', () => {
+    const base = forecast(card(matchup(-6)))!;
+    expect(base.win).toBeGreaterThan(0.2);
+    expect(base.win).toBeLessThan(0.8);
+    expect(forecast(card(matchup(-6)))).toEqual(base);
+    expect(base.win + base.gain).toEqual(forecast(card(matchup(0)))!.win);
+    expect(base.win + base.loss).toEqual(forecast(card(matchup(-12)))!.win);
+    expect(base.gain).toBeGreaterThan(0);
+    expect(base.loss).toBeLessThan(0);
+  });
+
+  it('withholds unreliable or resolved forecasts', () => {
+    const m = matchup(1);
+    const missing = { ...m.me, starters: [{ ...player, projected: undefined }] };
+    for (const c of [card(m, { stale: true }), card({ ...m, opponent: null }), card({ ...m, me: missing }),
+      card({ ...m, nflStatusStale: true }), card({ ...m, matchupWeeks: [12, 13] }), card(matchup(1, 12, 'final'))]) {
+      expect(forecast(c)).toBeUndefined();
+    }
+  });
+});
+
+it('retains the last 120 margin changes and starts fresh for a new week', () => {
+  let history: ReturnType<typeof updateRecap>;
+  for (let i = 1; i <= 125; i++) {
+    history = updateRecap(matchup(i - 1), matchup(i), history, new Date(AT + i * 1000).toISOString());
+  }
+  expect(history!.recentChanges).toHaveLength(120);
+  expect(history!.recentChanges![0]).toMatchObject({ from: 5, to: 6 });
+  expect(history!.recentChanges!.at(-1)?.to).toBe(125);
+  expect(updateRecap(matchup(125), matchup(125), history, nfl.fetchedAt)).toBe(history);
+  expect(updateRecap(matchup(125), matchup(1, 13), history, nfl.fetchedAt)).toBeUndefined();
+});
+
+describe('game-day alerts', () => {
+  const enabled = new Set(['lead', 'close', 'odds', 'final', 'lineup']);
+  it('combines enabled events and sends just the result at full time', () => {
+    const a = card(matchup(-25)), b = card(matchup(2));
+    const before = { ...a, estimate: forecast(a) };
+    const after = { ...b, estimate: forecast(b) };
+    expect(changes(before, after, 12, enabled)).toEqual([
+      'You took the lead by 2.00', 'Within 5 points', expect.stringContaining('Est. win chance'),
+    ]);
+    expect(changes(before, after, 12, new Set(['close']))).toEqual(['Within 5 points']);
+    expect(changes(before, card(matchup(2, 12, 'final')), 12, enabled)).toEqual(['Win · 52.00 – 50.00']);
+  });
+
+  it('suppresses stale scores, rollover, changed opponents and repeated warnings', () => {
+    const before = card(matchup(-6));
+    const m = matchup(3);
+    m.me.starters = [{ ...player, game: { ...player.game!, state: 'pre' }, player: { ...player.player!, injuryStatus: 'OUT' } }];
+    expect(changes(before, card(m), 12, enabled).join()).toContain('My QB · out');
+    expect(changes(card(m), card(m), 12, enabled)).toEqual([]);
+    expect(changes(before, card(m, { stale: true }), 12, enabled)).toEqual([]);
+    expect(changes(before, card(m), 13, enabled)).toEqual([]);
+    m.opponent!.teamId = '3';
+    expect(changes(before, card(m), 12, enabled)).toEqual([]);
+  });
+});
+
+it('alerts once when a second identical starter slot becomes empty', () => {
+  const empty = { slot: 'WR', points: 0, player: null };
+  const a = matchup(0), b = matchup(0);
+  a.me.starters = [empty];
+  b.me.starters = [empty, empty];
+  expect(changes(card(a), card(b), 12, new Set(['lineup']))).toEqual(['WR is empty']);
+});
+
+it('uses the same live defense adjustment for lead targets, rooting and forecasts', () => {
+  const m = matchup(-4);
+  const defense = { ...player, player: { ...player.player!, position: 'DST' }, projected: 6, points: 10 };
+  m.opponent!.starters = [defense];
+  m.me.starters = [];
+  const c = card(m);
+  expect(winScenarios([c])[0]).toMatchObject({ theirEstimate: -2, target: 2.01 });
+  expect(buildRooting([c]).players[0].netRemaining).toBe(2);
+  expect(forecast(c)!.win).toBeGreaterThan(0);
 });

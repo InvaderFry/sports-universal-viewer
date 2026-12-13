@@ -17,6 +17,8 @@ export interface MatchupRecap {
   leadChangeCount: number;
   leadChanges: MarginChange[];
   biggestSwings: MarginChange[];
+  /** Oldest first. Older saved recaps may have no series. */
+  recentChanges?: MarginChange[];
   finalMargin?: number;
   weekFinalMargin?: number;
 }
@@ -50,6 +52,7 @@ export function updateRecap(previous: Matchup | undefined, matchup: Matchup, sto
     opponentId: opponent.teamId,
     opponentName: opponent.name,
     latestMargin: to,
+    recentChanges: from === to ? history?.recentChanges ?? [] : [...(history?.recentChanges ?? []), change].slice(-120),
     lastLeader: leader || lastLeader,
     leadChangeCount: (history?.leadChangeCount ?? 0) + Number(leadChanged),
     leadChanges: leadChanged ? [change, ...leadChanges].slice(0, 8) : leadChanges,

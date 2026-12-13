@@ -2,6 +2,7 @@ import type { LeagueDO, NflDO } from './durableObjects';
 
 export interface Env {
   ENV?: string; // 'dev' only via .dev.vars
+  BACKGROUND_SCORES?: string;
   LEAGUE: DurableObjectNamespace<LeagueDO>;
   NFL: DurableObjectNamespace<NflDO>;
   // secrets

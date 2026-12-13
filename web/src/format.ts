@@ -42,6 +42,7 @@ export const errorText = (e: LeagueCard['error']) => (e ? ERR[e] ?? 'Error' : ''
 /** The time part of a game line: "Final", "Q3 4:12", "Half" or "Sun 1:00 PM". */
 export function gameWhen(g: NonNullable<PlayerSlot['game']>): string {
   if (g.state === 'post') return 'Final';
+  if (g.state === 'in' && g.period && g.period > 4) return `${g.period === 5 ? '' : g.period - 4}OT ${g.clock ?? ''}`.trim();
   if (g.state === 'in') return g.clock === 'Half' ? 'Half' : `Q${g.period ?? '?'} ${g.clock ?? ''}`;
   const d = new Date(g.kickoff);
   return `${d.toLocaleDateString([], { weekday: 'short' })} ${d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`;

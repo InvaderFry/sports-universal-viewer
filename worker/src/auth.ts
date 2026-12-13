@@ -4,6 +4,8 @@
 import { createRemoteJWKSet, jwtVerify, type JWTVerifyGetKey } from 'jose';
 import type { Env } from './env';
 
+export const OWNER_ID = 'owner';
+
 export interface CurrentUser {
   userId: string;
   email: string;
@@ -70,5 +72,5 @@ export async function getCurrentUser(req: Request, env: Env, keys?: JWTVerifyGet
   if (!token) throw new AuthError('missing Cf-Access-Jwt-Assertion');
   const { email } = await verifyAccessJwt(token, { team: env.ACCESS_TEAM, aud: env.ACCESS_AUD, keys });
   if (email.toLowerCase() !== env.ALLOWED_EMAIL.toLowerCase()) throw new AuthError('email not allowed');
-  return { userId: 'owner', email };
+  return { userId: OWNER_ID, email };
 }

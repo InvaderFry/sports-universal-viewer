@@ -57,6 +57,10 @@ test('keeps each league’s week visible at rollover and opens a saved historica
     latestMargin: 7.25, finalMargin: 7.25, lastLeader: 1, leadChangeCount: 1,
     leadChanges: [{ at: now.toISOString(), from: -2.75, to: 7.25 }],
     biggestSwings: [{ at: now.toISOString(), from: -2.75, to: 7.25 }],
+    recentChanges: [{ at: now.toISOString(), from: 0, to: -2.75 },
+      { at: now.toISOString(), from: -2.75, to: -1 },
+      { at: now.toISOString(), from: -1, to: -2.75 },
+      { at: now.toISOString(), from: -2.75, to: 7.25 }],
   };
   const prior = card({ ...live, margin: 7.25, status: 'final' });
   let current = dashboard(12, [prior]);
@@ -92,6 +96,14 @@ test('keeps each league’s week visible at rollover and opens a saved historica
   await page.getByRole('combobox', { name: 'Week' }).selectOption('12');
   await expect(page.getByText('Won by 7.25', { exact: true })).toBeVisible();
   await expect(page.getByText('Last confirmed final margin', { exact: true })).toBeVisible();
+  await expect(page.locator(".margin-history")).toContainText("Down 2.75 → Up 7.25");
+  await page.getByRole("slider", { name: "Explore margin changes" }).press("Home");
+  await expect(page.locator(".margin-history")).toContainText("Tied → Down 2.75");
+  const slider = page.getByRole('slider', { name: 'Explore margin changes' });
+  await slider.press('ArrowRight');
+  await expect(slider).toHaveValue('1');
+  await slider.press('ArrowRight');
+  await expect(slider).toHaveValue('2');
   await expect(page.getByText('You took the lead', { exact: true })).toBeVisible();
   await expect(page.getByText('10.00-point swing', { exact: true })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
@@ -239,4 +251,249 @@ test('rooting splits a both-sides player into your points and theirs, summed acr
   await page.getByRole('tab', { name: /^All/ }).click();
   await expect(page.locator('.rt-row').first()).toBeVisible();
   await expect(page.locator('.rt-split')).toHaveCount(0);
+});
+
+test('weekly summary separates live, final and projected records on mobile', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 800 });
+  const cards = [
+    card({ ...live, status: 'live', margin: 5, projectedMargin: -2 }),
+    card({ ...live, status: 'final', margin: 1, projectedMargin: -3 }, { leagueId: '2' }),
+    card(live, { leagueId: '3', stale: true }),
+    card({ ...live, scoringPeriodId: 11 }, { leagueId: '4' }),
+    card({ ...live, opponent: null }, { leagueId: '5' }),
+  ];
+  await page.route('**/api/dashboard', route => route.fulfill({ json: dashboard(12, cards) }));
+  await page.goto('/');
+  const summary = page.getByRole('region', { name: 'Weekly summary' });
+  await expect(summary).toContainText('Final record1–0');
+  await expect(summary).toContainText('Projected record1–1');
+  await expect(summary).toContainText('Leading live1 of 1');
+  await expect(summary).toContainText('Within 5 live1');
+  await expect(summary).toContainText('Excluded 2');
+  expect(await summary.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+});
+
+test('game to watch groups shared starters and ignores delayed NFL data', async ({ page }) => {
+  const games = [
+    card({ ...live, margin: -1 }),
+    card({ ...live, margin: 18 }, { leagueId: '2', leagueName: 'Office' }),
+    card({ ...live, nflStatusStale: true }, { leagueId: '3', leagueName: 'Delayed' }),
+  ];
+  await page.route('**/api/dashboard', route => route.fulfill({ json: dashboard(12, games) }));
+  await page.goto('/');
+  const pick = page.locator('details.watch');
+  await expect(pick).toContainText('2 leagues · 1 within 5 points');
+  await pick.locator('summary').click();
+  await expect(pick.locator('li').first()).toContainText('Office');
+  await expect(pick).not.toContainText('Delayed');
+});
+
+test('what-if edits use only remaining points, handle ties and reset', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 800 });
+  const slot = live.me.starters.find(s => s.game?.state === 'in')!;
+  const starter = { ...slot, projected: 10, game: { ...slot.game!, state: 'pre' as const } };
+  const m = { ...live, margin: -3.25, me: { ...live.me, starters: [starter] },
+    opponent: { ...live.opponent!, starters: [{ ...starter, projected: 5 }] } };
+  await page.route('**/api/dashboard', route => route.fulfill({ json: dashboard(12, [card(m)]) }));
+  await page.goto('/');
+  await page.getByRole('link', { name: 'To Win' }).click();
+  await expect(page.getByText('8.26 more points')).toBeVisible();
+  await page.getByText('What if?').click();
+  const result = page.locator('.scenario output');
+  const inputs = page.getByRole('spinbutton');
+  await expect(result).toHaveText('Ahead by 1.75');
+  await inputs.first().fill('8.25');
+  await expect(result).toHaveText('Tied');
+  await inputs.last().fill('5.01');
+  await expect(result).toHaveText('Behind by 0.01');
+  await inputs.first().fill('');
+  await expect(result).toHaveText('Enter all remaining points');
+  await page.getByRole('button', { name: 'Reset estimates' }).click();
+  await expect(result).toHaveText('Ahead by 1.75');
+});
+
+test('most important favors a close matchup over a blowout and supports search', async ({ page }) => {
+  const slot = live.me.starters.find(s => s.game?.state === 'in')!;
+  const starter = { ...slot, projected: 12, game: { ...slot.game!, state: 'pre' as const } };
+  const m = { ...live, margin: -10, me: { ...live.me, starters: [starter] },
+    opponent: { ...live.opponent!, starters: [] } };
+  const other = { ...m, me: m.opponent, opponent: m.me, margin: 90 };
+  await page.route('**/api/dashboard', route => route.fulfill({ json: dashboard(12, [
+    card(m), card(other, { leagueId: '2', leagueName: 'Office' }),
+  ]) }));
+  await page.goto('/');
+  await expect(page.locator('.win-chance')).toHaveCount(2);
+  await page.getByRole('link', { name: 'Rooting' }).click();
+  await page.getByLabel('Sort players').selectOption('importance');
+  await expect(page.locator('.rt-recommend')).toContainText('Root for');
+  await expect(page.locator('.impact-me')).toContainText(/\+\d+\.\d pp/);
+  const search = page.getByRole('searchbox');
+  await search.fill('nobody here');
+  await expect(page.getByText('No matches in this filter.')).toBeVisible();
+  await search.fill('OFFICE');
+  await expect(page.locator('.rt-row')).toHaveCount(1);
+});
+
+test('lineup checks identify pregame issues only in fresh current lineups', async ({ page }) => {
+  const slot = live.me.starters.find(s => s.game?.state === 'in')!;
+  const out = { ...slot, player: { ...slot.player!, name: 'Injured starter', injuryStatus: 'OUT' },
+    game: { ...slot.game!, state: 'pre' as const } };
+  const playing = { ...slot, player: { ...slot.player!, name: 'Playing starter', injuryStatus: 'QUESTIONABLE' } };
+  const m = { ...live, me: { ...live.me, starters: [out, playing, { slot: 'WR', player: null, points: 0 }] } };
+  await page.route('**/api/dashboard', route => route.fulfill({ json: dashboard(12, [
+    card(m), card(m, { stale: true, leagueId: '2' }),
+  ]) }));
+  await page.goto('/');
+  const check = page.locator('.lineup-check');
+  await expect(check).toHaveCount(1);
+  await expect(check).toContainText('Injured starter · out');
+  await expect(check).toContainText('WR is empty');
+  await expect(check).not.toContainText('Playing starter');
+  await check.getByRole('link').click();
+  await expect(page).toHaveURL(/#\/m\/1$/);
+});
+
+test('league pins survive reload and determine matchup navigation order', async ({ page }) => {
+  await page.route('**/api/dashboard', route => route.fulfill({ json: dashboard(12, [
+    card({ ...live, margin: 1 }), card({ ...live, margin: -25 }, { leagueId: '2', leagueName: 'Office' }),
+  ]) }));
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Office matchup details' }).click();
+  await page.getByRole('button', { name: 'Pin league' }).click();
+  await page.getByRole('button', { name: 'All matchups' }).click();
+  await page.reload();
+  await expect(page.locator('.card').first()).toContainText('Office');
+  await page.locator('.card').first().click();
+  await expect(page.getByRole('button', { name: 'Previous matchup' })).toBeDisabled();
+  await page.getByRole('button', { name: 'Unpin league' }).click();
+  await page.getByRole('button', { name: 'Previous matchup' }).click();
+  await expect(page.locator('.detail-head')).toContainText('Home League');
+});
+
+test('alerts compare fresh snapshots once, respect muted leagues and persist settings', async ({ page }) => {
+  let margin = -8;
+  await page.route('**/api/dashboard', route => {
+    const m = { ...live, margin, status: 'live' as const };
+    return route.fulfill({ json: dashboard(12, [card(m), card(m, { leagueId: '2', leagueName: 'Office' })]) });
+  });
+  await page.goto('/');
+  await page.getByText('Game-day alerts · Off').click();
+  await page.getByLabel('Enable alerts').check();
+  await page.getByRole('checkbox', { name: 'Office' }).uncheck();
+  await page.reload();
+  await expect(page.getByText('Game-day alerts · In app')).toBeVisible();
+  await expect(page.locator('.alert-list')).toHaveCount(0);
+  margin = 2;
+  await page.getByRole('button', { name: 'Refresh now' }).click();
+  await expect(page.locator('.alert-list a')).toHaveText(['Home League · You took the lead by 2.00']);
+  await page.getByRole('button', { name: 'Dismiss alerts' }).click();
+  await page.getByRole('button', { name: 'Refresh now' }).click();
+  await expect(page.locator('.alert-list')).toHaveCount(0);
+});
+
+test('TV mode enlarges scores with a fallback when fullscreen is unavailable', async ({ page }) => {
+  await page.addInitScript(() => Object.defineProperty(document, 'fullscreenEnabled', { value: false }));
+  await page.route('**/api/dashboard', route => route.fulfill({ json: dashboard(12, [card(live)]) }));
+  await page.goto('/');
+  const score = page.locator('.card .score').first();
+  const size = () => score.evaluate(el => parseFloat(getComputedStyle(el).fontSize));
+  const normal = await size();
+  const button = page.getByRole('button', { name: 'TV mode' });
+  await button.click();
+  await expect(button).toHaveAttribute('aria-pressed', 'true');
+  expect(await size()).toBeGreaterThan(normal);
+  await page.keyboard.press('Escape');
+  await expect(button).toHaveAttribute('aria-pressed', 'false');
+  expect(await size()).toBe(normal);
+});
+
+test('exposure separates bench and starting shares, conflicts and stale leagues', async ({ page }) => {
+  const qb = live.me.starters.find(s => s.player?.name === 'Me QB')!;
+  const bench = { ...live, me: { ...live.me, starters: [], bench: [qb] }, opponent: { ...live.opponent!, starters: [qb] } };
+  await page.route('**/api/dashboard', route => route.fulfill({ json: dashboard(12, [
+    card(live), card(bench, { leagueId: '2', leagueName: 'Office' }), card(live, { leagueId: '3', stale: true }),
+  ]) }));
+  await page.goto('/');
+  await page.getByRole('link', { name: 'Rooting' }).click();
+  await page.getByText('Player exposure · week 12').click();
+  await page.getByLabel('Rank exposure').selectOption('conflict');
+  const row = page.locator('.exposure details');
+  await expect(row).toHaveCount(1);
+  await expect(row).toContainText('100% rostered · 1 starting · 1 against');
+  await row.locator('summary').click();
+  await expect(row.getByText('On your bench · Office')).toBeVisible();
+  await expect(row.getByText('Starting for you · Home League')).toBeVisible();
+});
+
+test('alerts retain the last fresh baseline and history through errors and stale data', async ({ page }) => {
+  let m = { ...live, margin: -5 };
+  let failure = false, stale = false;
+  await page.route('**/api/dashboard', route => failure
+    ? route.fulfill({ status: 500, json: { error: 'config', detail: 'test outage' } })
+    : route.fulfill({ json: dashboard(12, [card(m, { stale })]) }));
+  await page.goto('/');
+  await page.getByText('Game-day alerts · Off').click();
+  await page.getByLabel('Enable alerts').check();
+  const refresh = page.getByRole('button', { name: 'Refresh now' });
+  const alerts = page.locator('.alert-list a');
+  m = { ...m, margin: 1 };
+  await refresh.click();
+  await expect(alerts).toHaveCount(1);
+  failure = true;
+  await refresh.click();
+  await expect(page.getByText(/test outage/)).toBeVisible();
+  await expect(alerts).toHaveCount(1);
+  failure = false;
+  stale = true;
+  m = { ...m, margin: -2 };
+  await refresh.click();
+  await expect(page.getByText(/test outage/)).toHaveCount(0);
+  await expect(alerts).toHaveCount(1);
+  stale = false;
+  await refresh.click();
+  await expect(alerts).toHaveCount(2);
+  await expect(alerts.first()).toContainText('Opponent took the lead by 2.00');
+});
+
+test('a shared starter cancels out within one matchup without hiding other league effects', async ({ page }) => {
+  const slot = live.me.starters.find(s => s.game?.state === 'in')!;
+  const starter = { ...slot, projected: 12, game: { ...slot.game!, state: 'pre' as const } };
+  const m = { ...live, margin: -10, me: { ...live.me, starters: [starter] },
+    opponent: { ...live.opponent!, starters: [starter] } };
+  await page.route('**/api/dashboard', route => route.fulfill({ json: dashboard(12, [
+    card(m), card({ ...m, opponent: { ...m.opponent, starters: [] } }, { leagueId: '2', leagueName: 'Office' }),
+  ]) }));
+  await page.goto('/');
+  await page.getByRole('link', { name: 'Rooting' }).click();
+  await page.getByLabel('Sort players').selectOption('importance');
+  await expect(page.locator('.rt-recommend')).toContainText('Root for');
+  await expect(page.locator('.rt-recommend')).not.toContainText('partial');
+  await expect(page.locator('.impact').filter({ hasText: 'Home League' })).toContainText(['0.0 pp', '0.0 pp']);
+  await expect(page.locator('.impact').filter({ hasText: 'Office' })).toContainText(/\+\d+\.\d pp/);
+});
+
+test('TV mode tracks external fullscreen changes on the app document', async ({ page }) => {
+  await page.route('**/api/dashboard', route => route.fulfill({ json: dashboard(12, [card(live)]) }));
+  await page.goto('/');
+  const button = page.getByRole('button', { name: 'TV mode' });
+  const fullscreen = (selector: string) => page.evaluate(s => {
+    Object.defineProperty(document, 'fullscreenElement', { configurable: true, value: document.querySelector(s) });
+    document.dispatchEvent(new Event('fullscreenchange'));
+  }, selector);
+  await expect(button).toBeVisible();
+  await fullscreen('html');
+  await expect(button).toHaveAttribute('aria-pressed', 'true');
+  await fullscreen('main');
+  await expect(button).toHaveAttribute('aria-pressed', 'false');
+  await fullscreen('html');
+  await fullscreen('#missing');
+  await expect(button).toHaveAttribute('aria-pressed', 'false');
+});
+
+test('blocked simulation workers leave live scores available', async ({ page }) => {
+  await page.addInitScript(() => Object.defineProperty(window, 'Worker', { value: undefined }));
+  await page.route('**/api/dashboard', route => route.fulfill({ json: dashboard(12, [card(live)]) }));
+  await page.goto('/');
+  await expect(page.getByText('51.80', { exact: true })).toBeVisible();
+  await expect(page.locator('.win-chance')).toHaveCount(0);
 });
