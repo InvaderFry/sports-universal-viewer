@@ -241,7 +241,11 @@ function parseSide(side: any, ctx: { week: number; matchupWeeks: number[]; summa
     period: score(side.pointsByScoringPeriod?.[String(ctx.week)]),
     live: ctx.matchupWeeks.length === 1 ? score(side.totalPointsLive) : undefined,
   };
-  const pointsThisWeek = weekly.roster ?? weekly.period ?? weekly.live ?? starterSum;
+  // During play the period map can lag the lineup. In multi-week
+  // rounds the live total is cumulative, so use this week's starters.
+  const inProgress = !ctx.games || playing > 0 || left > 0;
+  const pointsThisWeek = weekly.roster ?? (inProgress ? weekly.live ?? weekly.starters : undefined)
+    ?? weekly.period ?? weekly.live ?? weekly.starters ?? 0;
   const differs = Object.values(weekly).some(value => value !== undefined && value !== pointsThisWeek);
 
   // Cumulative across a multi-week matchup. VERIFY whether totalPointsLive is

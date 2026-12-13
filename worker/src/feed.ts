@@ -51,7 +51,8 @@ export function diffSnapshots(prev: Matchup | null | undefined, next: Matchup, c
   if (!prev || prev.scoringPeriodId !== next.scoringPeriodId || prev.matchupPeriodId !== next.matchupPeriodId) return [];
   if (prev.me.teamId !== next.me.teamId || prev.opponent?.teamId !== next.opponent?.teamId) return [];
   // A change between confirmed finals is a score revision, not a new play.
-  if (prev.status === 'final' && next.status === 'final') return [];
+  if ((prev.status === 'final' && next.status === 'final') ||
+      (prev.scoringPeriodComplete && next.scoringPeriodComplete)) return [];
   const events: FeedEvent[] = [];
   for (const side of ['me', 'opp'] as const) {
     const before = starters(prev, side);

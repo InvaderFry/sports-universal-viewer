@@ -307,3 +307,16 @@ it('limits previous-season history to regular weeks and resolves ownership afres
   expect((await query('&week=12')).status).toBe(200);
   expect(requests).toEqual([{ ...league, season: 2025, myTeamId: '' }]);
 });
+
+it.each([true, false])('revises a completed score once and preserves the original swings (round over = %s)', roundOver => {
+  const end = (margin: number): Matchup => roundOver ? matchup(margin, 12, 'final')
+    : { ...matchup(margin), matchupWeeks: [12, 13], scoringPeriodComplete: true };
+  const first = updateRecap(matchup(3), end(2), undefined, nfl.fetchedAt)!;
+  const revised = updateRecap(end(2), end(-1), first, nfl.fetchedAt)!;
+  expect(revised.latestMargin).toBe(-1);
+  expect(revised.finalMargin).toBe(roundOver ? -1 : undefined);
+  expect(revised.weekFinalMargin).toBe(roundOver ? undefined : -1);
+  expect(revised.recentChanges).toEqual(first.recentChanges);
+  expect(revised.leadChangeCount).toBe(0);
+  expect(updateRecap(end(-1), end(-1), revised, nfl.fetchedAt)).toBe(revised);
+});

@@ -201,3 +201,28 @@ describe('weekly score reconciliation', () => {
     expect(parse(raw).scoreDifference).toBeUndefined();
   });
 });
+
+it.each([0, 12.5])('uses starters when a live playoff period total lags at %s and the roster total is absent', period => {
+  const raw = syntheticLive(16, 15, { prior: { me: 100, opp: 120 } });
+  const team = raw.schedule[1].away!;
+  Reflect.deleteProperty(team.rosterForCurrentScoringPeriod, 'appliedStatTotal');
+  team.pointsByScoringPeriod!['16'] = period;
+  const m = parseEspnMatchup(raw, summarizeLeagueSettings(syntheticSettings({ twoWeekPlayoffs: true })),
+    { myTeamId: '1', scoringPeriodId: 16, nfl: { ...nfl, week: 16 } });
+  expect(m.me).toMatchObject({ pointsThisWeek: 51.8, points: 151.8, scoreDifference: { period } });
+  expect(m.margin).toBe(-6.2);
+});
+
+it('compares the starter-only fallback at cent precision', () => {
+  const raw = syntheticLive();
+  const team = raw.schedule[1].away!;
+  Reflect.deleteProperty(team.rosterForCurrentScoringPeriod, 'appliedStatTotal');
+  Reflect.deleteProperty(team, 'totalPointsLive');
+  team.rosterForCurrentScoringPeriod.entries.forEach((s, i) => {
+    s.playerPoolEntry.appliedStatTotal = [0.1, 0.2][i] ?? 0;
+  });
+  const m = parseEspnMatchup(raw, summarizeLeagueSettings(syntheticSettings()),
+    { myTeamId: '1', scoringPeriodId: 12, nfl });
+  expect(m.me.pointsThisWeek).toBe(0.3);
+  expect(m.me.scoreDifference).toBeUndefined();
+});
