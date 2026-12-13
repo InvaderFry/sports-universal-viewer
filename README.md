@@ -35,7 +35,7 @@ web/
 - **Plays** shows the last 40 saved starter changes per league after a live week rolls over. Gaps in collection and older discarded plays cannot be reconstructed. The events describe changes between observations, which can include corrections.
 - **Customize dashboard** reorders summary, recommendation and matchup sections. Compact cards, close margins (default 5 points) and league weights persist on this device. The threshold applies to live counts, close alerts, Game to watch and season records. Weights affect recommendations and combined Rooting impact. Per-league probabilities and actual scores stay unchanged.
 
-Season history requests one week at a time on demand. Summary data stays in browser memory. Stale results, byes and unfinished scoring periods are omitted. A two-week playoff contributes two weekly scores and one result. The record uses the sign of the final margin, including ties at zero, without league-specific tiebreakers. Streaks break at missing weeks. Standard deviation uses the population of included league-week scores.
+Season history requests one week at a time on demand. Changing comparison mode reuses the current request. If ESPN throttles history, completed weeks remain visible and **Retry** resumes using cached results. Summary data stays in browser memory. Stale results, byes and unfinished scoring periods are omitted. A two-week playoff contributes two weekly scores and one result. The record uses the sign of the final margin, including ties at zero, without league-specific tiebreakers. Streaks break at missing weeks. Standard deviation uses the population of included league-week scores.
 
 ## Score checks and history coverage
 

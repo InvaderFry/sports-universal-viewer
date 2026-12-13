@@ -176,7 +176,7 @@ You don't need to say which team is yours, what the leagues are called, or how t
    - **Android:** in **Chrome**, tap **⋮** → **Add to Home screen** / **Install app**.
 
 ### Using it
-- **Season** shows your record and scoring trends through the week you picked. Choose a league or tap a week to open its report. Check **Compare previous season** to compare weeks with data in both years. First loads may take a little time. Missing leagues can make a record incomplete.
+- **Season** shows your record and scoring trends through the week you picked. Choose a league or tap a week to open its report. Check **Compare previous season** to compare weeks with data in both years. First loads may take a little time. Missing leagues can make a record incomplete. If ESPN limits requests, you can still view loaded weeks. Wait a few minutes and tap **Retry** to continue.
 - **Customize dashboard** lets you move sections with the arrows, fit more cards on screen, pick a close-game margin and give favorite leagues more weight. These choices stay on that device.
 - **Matchups:** each league's score, how much you're up or down, the projection, and how many players each side has left. Tap a card to see both lineups.
 - **Plays:** observed scoring changes across leagues. Pick a past week to see saved changes after rollover. Earlier weeks may have no saved plays.
