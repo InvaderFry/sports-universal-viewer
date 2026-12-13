@@ -1,3 +1,4 @@
+import { lineupWarnings } from '../lineup';
 import { GameToWatch } from './GameToWatch';
 import type { LeagueCard, Matchup } from '../types';
 
@@ -36,6 +37,15 @@ export function WeekSummary({ cards, week }: { cards: LeagueCard[]; week: number
       </div>
       {projections.length < games.length && <small>Projected record covers {projections.length} of {games.length} matchups. </small>}
       {excluded > 0 && <small>Excluded {excluded} with stale, missing or other-week scores.</small>}
+      {cards.map(card => {
+        const warnings = lineupWarnings(card, week);
+        return warnings.length > 0 && (
+          <div className="lineup-check" key={card.leagueId}>
+            <a href={`#/m/${encodeURIComponent(card.leagueId)}`}>Check lineup · {card.leagueName}</a>
+            <ul>{warnings.map((warning, i) => <li key={i}>{warning}</li>)}</ul>
+          </div>
+        );
+      })}
       <GameToWatch cards={cards} week={week} />
     </section>
   );

@@ -326,3 +326,22 @@ test('most important favors a close matchup over a blowout and supports search',
   await search.fill('OFFICE');
   await expect(page.locator('.rt-row')).toHaveCount(1);
 });
+
+test('lineup checks identify pregame issues only in fresh current lineups', async ({ page }) => {
+  const slot = live.me.starters.find(s => s.game?.state === 'in')!;
+  const out = { ...slot, player: { ...slot.player!, name: 'Injured starter', injuryStatus: 'OUT' },
+    game: { ...slot.game!, state: 'pre' as const } };
+  const playing = { ...slot, player: { ...slot.player!, name: 'Playing starter', injuryStatus: 'QUESTIONABLE' } };
+  const m = { ...live, me: { ...live.me, starters: [out, playing, { slot: 'WR', player: null, points: 0 }] } };
+  await page.route('**/api/dashboard', route => route.fulfill({ json: dashboard(12, [
+    card(m), card(m, { stale: true, leagueId: '2' }),
+  ]) }));
+  await page.goto('/');
+  const check = page.locator('.lineup-check');
+  await expect(check).toHaveCount(1);
+  await expect(check).toContainText('Injured starter · out');
+  await expect(check).toContainText('WR is empty');
+  await expect(check).not.toContainText('Playing starter');
+  await check.getByRole('link').click();
+  await expect(page).toHaveURL(/#\/m\/1$/);
+});

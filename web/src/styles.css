@@ -345,3 +345,6 @@ select, .btn {
 .margin-history { margin: 12px 0; font-size: 13px; font-variant-numeric: tabular-nums; }
 .margin-history figcaption { font-weight: 600; }
 .margin-history svg, .margin-history input { display: block; width: 100%; margin: 6px 0; accent-color: var(--accent); }
+.lineup-check { margin-top: 10px; border-left: 3px solid var(--warn); padding-left: 10px; font-size: 14px; color: var(--text); }
+.lineup-check a { color: var(--warn); font-weight: 600; }
+.lineup-check ul { margin: 4px 0; padding-left: 18px; }

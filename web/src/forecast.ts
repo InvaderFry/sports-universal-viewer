@@ -1,3 +1,4 @@
+import { unavailable } from './lineup';
 import { remainingProjection } from '../../worker/src/gameClock';
 import type { LeagueCard } from './types';
 
@@ -17,6 +18,7 @@ function simulate(card: LeagueCard) {
       if (!slot.player) continue;
       if (slot.gameStatus === 'unknown') return;
       if (!slot.game || slot.game.state === 'post') continue;
+      if (slot.game.state === "pre" && unavailable(slot.player.injuryStatus)) continue;
       if (slot.projected === undefined) return;
       // Live defenses already receive provisional points for points allowed.
       const mean = slot.player.position === 'DST' && slot.game.state === 'in'
