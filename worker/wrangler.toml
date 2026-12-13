@@ -24,10 +24,18 @@ class_name = "LeagueDO"
 name = "NFL"
 class_name = "NflDO"
 
+[[durable_objects.bindings]]
+name = "PUSH"
+class_name = "PushDO"
+
 # Workers Free requires SQLite-backed Durable Objects.
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["LeagueDO", "NflDO"]
+
+[[migrations]]
+tag = "v2"
+new_sqlite_classes = ["PushDO"]
 
 [observability]
 enabled = true
@@ -39,6 +47,9 @@ crons = ["*/2 * * 1,9-12 *"]
 [vars]
 ENV = "prod"
 BACKGROUND_SCORES = "true"
+# Closed-app notifications. Off until the device and privacy pilot; also needs
+# the VAPID_* secrets below. See docs/SETUP.md.
+WEB_PUSH = "false"
 
 # Secrets (set with `wrangler secret put <NAME>`; never in this file). They
 # survive deploys, so CI can deploy without knowing them. See docs/SETUP.md.
@@ -48,5 +59,6 @@ BACKGROUND_SCORES = "true"
 #   ESPN_S2        espn_s2 cookie value
 #   ESPN_SWID      SWID cookie value, including the curly braces
 #   LEAGUES_JSON   league config (see .dev.vars.example); kept out of git
+#   VAPID_PUBLIC_KEY / VAPID_PRIVATE_KEY / VAPID_SUBJECT  only for WEB_PUSH
 # If any of ACCESS_TEAM / ACCESS_AUD / ALLOWED_EMAIL is missing, /api/* fails
 # closed with 401.

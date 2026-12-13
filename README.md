@@ -49,6 +49,7 @@ Season history requests one week at a time on demand. Changing comparison mode r
 - **Player exposure** in Rooting shows which players you roster, start and face across leagues. Expand a player to see the league names. The rostered percentage includes bench players and uses only fresh leagues for the selected week.
 
 - **Matchups** shows weekly records, live matchups within your close margin, and a game to watch. Expand the pick to see who plays for each side. Open a matchup and choose **Pin league** to move it ahead of other leagues on this device. The selected sort applies within each group.
+- **Playoff weeks without a game** show **No game this round** instead of an error when ESPN has no playoff or consolation matchup for your team. A round that starts after the current NFL week shows **Playoff matchup not set yet** until ESPN creates it after the previous round is scored. These cards sort below finished matchups and are left out of records, estimates, alerts and Season. A missing team in a regular-season week is still reported as a data error.
 - **Check lineup** flags empty starter entries supplied by ESPN, missing scheduled games and pregame injury concerns. These warnings appear on refresh and link to the affected matchup. ESPN may omit empty slots entirely.
 - **To Win** separates remaining production by side. Open **What if?** to edit the remaining points per player for that matchup. Edits reset when you leave the view. Unedited estimates and scores continue updating.
 - **Rooting** supports search by name, position, team abbreviation or league. Choose **Most important** to rank players by how much six additional fantasy points in each affected league would change your combined expected wins. A gain of 12 percentage points in one league and a loss of 4 in another sum to +0.08 expected wins. If a player starts on both sides of one matchup, adding six points to each side leaves that margin unchanged. A partial estimate excludes leagues without usable estimates.
@@ -87,6 +88,7 @@ Run `pnpm --filter worker exec tsx scripts/backtest.ts` for a local forecast che
 | `GET /api/health` | Each league DO's state (last success, failCount, next retry, cache age) and NFL state. |
 | `GET /api/phase0/settings` | Every league's playoff format, teams and scoring. |
 | `GET /api/raw/espn/:leagueId` | ESPN's raw JSON (for checking the field mapping). |
+| `GET /api/push` | Whether closed-app notifications are on, with the public VAPID key. `POST /api/push/subscribe`, `status`, `unsubscribe` and `test` manage this device (same-origin JSON only, 404 while off). |
 | `GET /api/login` | Re-runs the Access login (used when the session expires inside the PWA). |
 
 ## Background score collection
@@ -98,5 +100,7 @@ This adds scheduled Worker and Durable Object usage and can increase ESPN reques
 ## Game-day alerts
 
 Open **Game-day alerts** and check **Enable alerts**. Choose leagues and events on each device. Alerts appear inside the app by default. The separate device notification button requests browser permission and can show scores on the lock screen. Preferences stay in local storage. Alert history lasts only for the current session and is cleared when leaving the live week.
+
+**When the app is closed** appears only after the owner turns on Web Push. It is off by default. See [closed-app notifications](docs/SETUP.md#closed-app-notifications-off-by-default). Scheduled score checks send lead changes, close games, new lineup warnings and finals to each subscribed device, using that device's league and event choices. The lock screen shows generic text unless the device opts in to league names and scores. On iPhone and iPad, it works only in the app added to the Home Screen.
 
 Alerts compare each league’s latest reliable snapshot with its previous reliable snapshot while the page is open. After an outage, the app can report a change still visible on recovery. It cannot reconstruct temporary leads that reversed between updates. The initial snapshot, historical weeks, simulation, replay and stale results do not generate alerts. Background collection records scores while the app is closed, but it does not send web push notifications. Browser polling pauses while hidden.

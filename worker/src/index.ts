@@ -13,6 +13,8 @@ import { buildRooting } from './rooting';
 import type { FeedEvent } from './feed';
 import type { MatchupRecap } from './recap';
 import { replayStatus, upstreamFor } from './replay';
+import { pushConfig } from './push/config';
+import { parsePrefs, PushInputError, PUSH_EVENTS } from './push/service';
 
 type App = { Bindings: Env; Variables: { ctx: Ctx } };
 const app = new Hono<App>();
@@ -264,6 +266,59 @@ app.get('/api/raw/espn/:leagueId', async (c) => {
  * and then lands back on the app.
  */
 app.get('/api/login', (c) => c.redirect('/', 302));
+
+// ---------- closed-app notifications (off unless WEB_PUSH=true + VAPID secrets) ----------
+
+app.get('/api/push', (c) => {
+  const v = pushConfig(c.env);
+  return c.json(v ? { enabled: true, publicKey: v.publicKey, events: PUSH_EVENTS } : { enabled: false });
+});
+
+// Writes must come from this app's own pages (the Access cookie alone is not enough).
+app.use('/api/push/*', async (c, next) => {
+  if (c.req.method !== 'POST') return c.json({ error: 'not_found' }, 404);
+  if (c.req.header('Origin') !== new URL(c.req.url).origin || !c.req.header('Content-Type')?.startsWith('application/json')) {
+    return c.json({ error: 'forbidden', detail: 'same-origin JSON required' }, 403);
+  }
+  if (!pushConfig(c.env)) return c.json({ error: 'push_disabled' }, 404);
+  await next();
+});
+
+const pushStub = (env: Env, ctx: Ctx) => env.PUSH!.get(env.PUSH!.idFromName(ctx.scope));
+const pushBody = async (req: { json(): Promise<any> }) => {
+  try {
+    const body = await req.json();
+    if (body && typeof body === 'object') return body;
+  } catch { /* fall through */ }
+  throw new PushInputError('invalid JSON');
+};
+const pushReply = (c: any, r: any) => (r && typeof r === 'object' && 'inputError' in r ? c.json({ error: 'invalid', detail: r.inputError }, 400) : c.json(r));
+
+app.post('/api/push/subscribe', async (c) => {
+  const ctx = c.get('ctx');
+  try {
+    const body = await pushBody(c.req);
+    const prefs = parsePrefs(body.prefs, ctx.leagues.map((l) => l.leagueId));
+    return pushReply(c, await pushStub(c.env, ctx).subscribe(body.subscription, prefs));
+  } catch (err) {
+    if (err instanceof PushInputError) return c.json({ error: 'invalid', detail: err.message }, 400);
+    throw err;
+  }
+});
+
+for (const action of ['status', 'unsubscribe', 'test'] as const) {
+  app.post(`/api/push/${action}`, async (c) => {
+    let endpoint: string;
+    try {
+      endpoint = (await pushBody(c.req)).endpoint;
+    } catch {
+      return c.json({ error: 'invalid', detail: 'invalid JSON' }, 400);
+    }
+    if (typeof endpoint !== 'string' || !endpoint || endpoint.length > 1024) return c.json({ error: 'invalid', detail: 'endpoint required' }, 400);
+    const stub = pushStub(c.env, c.get('ctx'));
+    return pushReply(c, await stub[action](endpoint));
+  });
+}
 
 app.all('/api/*', (c) => c.json({ error: 'not_found' }, 404));
 

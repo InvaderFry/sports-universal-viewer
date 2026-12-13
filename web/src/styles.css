@@ -353,6 +353,8 @@ select, .btn {
 .alerts label { display: block; padding: 6px 0; cursor: pointer; }
 .alert-options { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr)); gap: 10px; margin: 10px 0; }
 .alert-options fieldset { min-width: 0; overflow-wrap: anywhere; border: 1px solid var(--line); border-radius: 8px; }
+.alerts .push { min-width: 0; margin: 10px 0; border: 1px solid var(--line); border-radius: 8px; overflow-wrap: anywhere; }
+.push-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .alert-list { background: var(--surface); padding: 12px; border-left: 3px solid var(--accent); }
 .alert-list a { display: block; color: var(--text); padding-bottom: 10px; }
 

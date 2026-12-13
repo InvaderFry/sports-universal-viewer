@@ -60,6 +60,9 @@ importers:
       '@types/node':
         specifier: ^26.6.11
         version: 26.6.11
+      http_ece:
+        specifier: ^1.2.1
+        version: 1.2.1
       tsx:
         specifier: ^4.23.15
         version: 4.23.15
@@ -1873,6 +1876,10 @@ packages:
   hono@4.13.23:
     resolution: {integrity: sha512-OS90dj7dcsftEEWCOef8jRbnHE5lbrOq0hNRqjSyPsOnaGZvvfof1KS05hQNb4kUOCfDq1mG3PmHoX37DMnHQg==}
     engines: {node: '>=16.9.0'}
+
+  http_ece@1.2.1:
+    resolution: {integrity: sha512-+tzLoMYgXvicu60sVFoswTiu6BiQ6EX3DORRJQ3W2dNpNWCyZ3tcmRFZZ3jgVyw8ziWUCeUARKCkYDY6JgFx+w==}
+    engines: {node: '>=16'}
 
   humanize-ms@1.2.1:
     resolution: {integrity: sha512-Fl70vYtsAFb/C06PTS9dZBo7ihau+Tu/DNCk/OyHhea07S+aeMWpFFkUaXRa8fI+ScZbEI8dfSxwY7gxZ9SAVQ==}
@@ -4523,6 +4530,8 @@ snapshots:
       function-bind: 1.1.2
 
   hono@4.13.23: {}
+
+  http_ece@1.2.1: {}
 
   humanize-ms@1.2.1:
     dependencies:

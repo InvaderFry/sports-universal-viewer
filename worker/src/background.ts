@@ -3,6 +3,7 @@ import { OWNER_ID } from './auth';
 import { buildCtx } from './config';
 import type { Env } from './env';
 import { leagueCard } from './index';
+import { pushConfig } from './push/config';
 
 export function inGameWindow(nfl: NflState, now: number) {
   if (nfl.stale || nfl.seasonType !== 2) return false;
@@ -26,4 +27,12 @@ export async function collectScores(env: Env, now: number) {
   const results = await Promise.allSettled(leagues.map(l => leagueCard(env, ctx, l, { scheduled: true })));
   const failures = results.filter(r => r.status === 'rejected' || r.value.card.error);
   if (failures.length) console.warn('Background refresh failures', failures.length, 'of', leagues.length);
+  if (!pushConfig(env)) return;
+  const cards = results.flatMap(r => r.status === 'fulfilled' ? [r.value.card] : []);
+  try {
+    const stats = await env.PUSH!.get(env.PUSH!.idFromName(ctx.scope)).deliver(cards, nfl.week);
+    if (stats.removed || stats.skipped) console.warn('Push delivery', stats);
+  } catch (err: any) {
+    console.warn('Push delivery failed', String(err?.message ?? err));
+  }
 }

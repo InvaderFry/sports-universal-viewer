@@ -148,6 +148,28 @@ test('shows a completed playoff week while the matchup is still open', async ({ 
   await expect(page.getByText('Up 13.80', { exact: true })).toBeVisible();
 });
 
+test('a playoff week without my team shows the round as over or not set, below live matchups', async ({ page }) => {
+  const summary = summarizeLeagueSettings(syntheticSettings());
+  const raw = syntheticLive(16, 16);
+  const withoutMe = { ...raw, schedule: raw.schedule.filter((e: any) => e.home?.teamId !== 1 && e.away?.teamId !== 1) };
+  const week16 = { ...nfl, week: 16 };
+  const out = parseEspnMatchup(withoutMe, summary, { myTeamId: '1', scoringPeriodId: 16, nfl: week16 });
+  const pending = parseEspnMatchup(withoutMe, summary, { myTeamId: '1', scoringPeriodId: 16, nfl });
+  const playing = parseEspnMatchup(raw, summary, { myTeamId: '1', scoringPeriodId: 16, nfl: week16 });
+  await page.route('**/api/dashboard*', (route) => route.fulfill({ json: dashboard(16, [
+    card(out, { leagueId: 'out', leagueName: 'Out League' }),
+    card(pending, { leagueId: 'later', leagueName: 'Later League' }),
+    card(playing, { leagueId: 'live', leagueName: 'Live League' }),
+  ]) }));
+  await page.goto('/');
+  await expect(page.getByText('No game this round')).toBeVisible();
+  await expect(page.getByText('Playoff matchup not set yet')).toBeVisible();
+  await expect(page.getByText(/Can't reach ESPN/)).toHaveCount(0);
+  await expect(page.locator('.card .league')).toHaveText(['Live League', 'Out League', 'Later League']);
+  await page.getByRole('button', { name: 'Out League matchup details' }).click();
+  await expect(page.getByText('Alpha: No playoff or consolation game for your team this round.')).toBeVisible();
+});
+
 test('shows team logos from the bundled copy, then ESPN, then a colour dot', async ({ page }) => {
   // 1×1 PNG stands in for a logo so the test never depends on ESPN.
   const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=', 'base64');
@@ -389,6 +411,63 @@ test('alerts compare fresh snapshots once, respect muted leagues and persist set
   await page.getByRole('button', { name: 'Dismiss alerts' }).click();
   await page.getByRole('button', { name: 'Refresh now' }).click();
   await expect(page.locator('.alert-list')).toHaveCount(0);
+});
+
+test('closed-app notifications subscribe this device with the alert choices, sync changes and turn off', async ({ page }) => {
+  await page.addInitScript(() => {
+    const w = window as any;
+    w.__push = { subscribed: false, unsubscribed: 0 };
+    const sub = {
+      endpoint: 'https://fcm.googleapis.com/fcm/send/test-device',
+      toJSON: () => ({ endpoint: sub.endpoint, expirationTime: null, keys: { p256dh: 'p', auth: 'a' } }),
+      unsubscribe: async () => { w.__push.subscribed = false; w.__push.unsubscribed++; return true; },
+    };
+    w.PushManager = function PushManager() {};
+    w.Notification = { permission: 'default', requestPermission: async () => 'granted' };
+    const pushManager = {
+      getSubscription: async () => (w.__push.subscribed ? sub : null),
+      subscribe: async (opts: any) => { w.__push.subscribed = true; w.__push.key = opts.applicationServerKey.length; return sub; },
+    };
+    Object.defineProperty(navigator, 'serviceWorker', { configurable: true, value: { getRegistration: async () => ({ pushManager }) } });
+  });
+  const posts: { path: string; body: any }[] = [];
+  const key = 'B' + 'A'.repeat(86);
+  await page.route('**/api/push', route => route.fulfill({ json: { enabled: true, publicKey: key, events: ['lead', 'close', 'lineup', 'final'] } }));
+  await page.route('**/api/push/*', route => {
+    const path = new URL(route.request().url()).pathname.split('/').pop()!;
+    posts.push({ path, body: route.request().postDataJSON() });
+    return route.fulfill({ json: path === 'status' ? { subscribed: false } : path === 'test' ? { outcome: 'sent' } : { id: 'x' } });
+  });
+  await page.route('**/api/dashboard', route => route.fulfill({ json: dashboard(12, [card(live), card(live, { leagueId: '2', leagueName: 'Office' })]) }));
+  await page.goto('/');
+  await page.getByText('Game-day alerts · Off').click();
+  await expect(page.getByText('When the app is closed')).toBeVisible();
+  await page.getByRole('button', { name: 'Turn on for this device' }).click();
+  await expect(page.getByText('Notifications are on for this device.')).toBeVisible();
+  await expect(page.getByText('Game-day alerts · Closed app')).toBeVisible();
+  expect(await page.evaluate(() => (window as any).__push.key)).toBe(65);
+  expect(posts.at(-1)).toEqual({ path: 'subscribe', body: {
+    subscription: { endpoint: 'https://fcm.googleapis.com/fcm/send/test-device', expirationTime: null, keys: { p256dh: 'p', auth: 'a' } },
+    prefs: { leagues: ['1', '2'], events: ['lead', 'lineup', 'final'], close: 5, detail: 'generic' },
+  } });
+  await page.getByRole('checkbox', { name: 'Office' }).uncheck();
+  await page.getByLabel('Show league names and scores on the lock screen').check();
+  await expect.poll(() => posts.at(-1)?.body.prefs).toEqual({ leagues: ['1'], events: ['lead', 'lineup', 'final'], close: 5, detail: 'full' });
+  await page.getByRole('button', { name: 'Send test' }).click();
+  await expect(page.getByText('Test sent. It can take a few seconds to arrive.')).toBeVisible();
+  await page.getByRole('button', { name: 'Turn off for this device' }).click();
+  await expect(page.getByText('Notifications are off for this device.')).toBeVisible();
+  expect(posts.at(-1)).toEqual({ path: 'unsubscribe', body: { endpoint: 'https://fcm.googleapis.com/fcm/send/test-device' } });
+  expect(await page.evaluate(() => (window as any).__push.unsubscribed)).toBe(1);
+});
+
+test('closed-app notifications stay hidden when the server has them off', async ({ page }) => {
+  await page.route('**/api/push', route => route.fulfill({ json: { enabled: false } }));
+  await page.route('**/api/dashboard', route => route.fulfill({ json: dashboard(12, [card(live)]) }));
+  await page.goto('/');
+  await page.getByText('Game-day alerts · Off').click();
+  await expect(page.getByLabel('Enable alerts')).toBeVisible();
+  await expect(page.getByText('When the app is closed')).toHaveCount(0);
 });
 
 test('TV mode enlarges scores with a fallback when fullscreen is unavailable', async ({ page }) => {

@@ -1,7 +1,7 @@
 import { ScoreCheck } from '../components/ScoreCheck';
 import { useEffect, useRef } from 'react';
 import type { LeagueCard, PlayerSlot } from '../types';
-import { ago, errorText, injuryTag, marginText, projText, pts, signClass } from '../format';
+import { ago, errorText, injuryTag, marginText, noMatchupText, projText, pts, signClass } from '../format';
 import { Delta } from '../components/Delta';
 import { GameLine, TeamTag } from '../components/Team';
 
@@ -97,6 +97,8 @@ export function MatchupView({ card, pinned, onPin, now, onBack, onPrev, onNext, 
 
       {!m ? (
         <p className="muted">No data for this league yet.</p>
+      ) : m.noMatchup ? (
+        <p className="muted">{m.me.name}: {noMatchupText(m)}</p>
       ) : (
         <>
           {week && m.scoringPeriodId !== week ? <p className="fresh-warn">Showing week {m.scoringPeriodId} scores for this league.</p> : null}

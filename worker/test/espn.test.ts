@@ -6,6 +6,7 @@ import { MatchupSchema } from '../src/adapters/types';
 import { matchupPeriodFor, parseEspnMatchup, resolveMyTeamId, summarizeLeagueSettings } from '../src/adapters/espn';
 import { parseScoreboard } from '../src/nflState';
 import { SWID, syntheticLive, syntheticSettings } from './synthetic';
+import { sortCards } from '../../web/src/sort';
 
 const nfl = parseScoreboard(
   JSON.parse(readFileSync(join(WORKER_DIR, 'test/fixtures/nfl/2026-w12-live.json'), 'utf8')),
@@ -165,6 +166,36 @@ describe('parseEspnMatchup — bye / errors', () => {
   it('throws a parse error when my team is missing', () => {
     expect(() => parseEspnMatchup(syntheticLive(), summary, { myTeamId: '9', scoringPeriodId: 12, nfl })).toThrowError(/no schedule entry/);
     expect(() => parseEspnMatchup({}, summary, { myTeamId: '1', scoringPeriodId: 12, nfl })).toThrowError(/schedule/);
+  });
+});
+
+describe('parseEspnMatchup — playoff week without my team', () => {
+  const summary = summarizeLeagueSettings(syntheticSettings());
+  const withoutMe = (week: number) => {
+    const raw = syntheticLive(week, week);
+    return { ...raw, schedule: raw.schedule.filter((e: any) => e.home?.teamId !== 1 && e.away?.teamId !== 1) };
+  };
+  it('reports a future round ESPN has not set as pending, not an error', () => {
+    const m = parseEspnMatchup(withoutMe(16), summary, { myTeamId: '1', scoringPeriodId: 16, nfl });
+    expect(MatchupSchema.parse(m)).toEqual(m);
+    expect(m).toMatchObject({ noMatchup: 'pending', status: 'pre', opponent: null, margin: 0, isPlayoff: true, roundLabel: 'Bracket not set' });
+    expect(m.me).toMatchObject({ teamId: '1', name: 'Alpha', points: 0, starters: [], bench: [] });
+  });
+  it('reports the current round with no game as none (final)', () => {
+    const m = parseEspnMatchup(withoutMe(16), summary, { myTeamId: '1', scoringPeriodId: 16, nfl: { ...nfl, week: 16 } });
+    expect(m).toMatchObject({ noMatchup: 'none', status: 'final', opponent: null, roundLabel: 'No playoff game' });
+    expect(m.projectedMargin).toBeUndefined();
+  });
+  it('treats a previous season as none', () => {
+    const m = parseEspnMatchup(withoutMe(16), summary, { myTeamId: '1', scoringPeriodId: 16, nfl: { ...nfl, season: 2027, week: 2 } });
+    expect(m.noMatchup).toBe('none');
+  });
+  it('sorts no-matchup cards below finished games', () => {
+    const m = parseEspnMatchup(withoutMe(16), summary, { myTeamId: '1', scoringPeriodId: 16, nfl: { ...nfl, week: 16 } });
+    const live = parseEspnMatchup(syntheticLive(16, 16), summary, { myTeamId: '1', scoringPeriodId: 16, nfl: { ...nfl, week: 16 } });
+    const card = (leagueId: string, matchup: typeof m) => ({ provider: 'espn' as const, leagueId, leagueName: leagueId, matchup, lastSuccessAt: null, stale: false, error: null, failCount: 0, nextRetryAt: null });
+    const finished = { ...live, status: 'final' as const, margin: 40 };
+    expect(sortCards([card('out', m), card('done', finished), card('live', live)], 'margin').map(c => c.leagueId)).toEqual(['live', 'done', 'out']);
   });
 });
 

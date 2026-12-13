@@ -293,9 +293,17 @@ export function parseEspnMatchup(
   const entry = live.schedule.find(
     (m: any) => m.matchupPeriodId === mp && (String(m.home?.teamId) === opts.myTeamId || String(m.away?.teamId) === opts.myTeamId),
   );
-  if (!entry) throw new AdapterError('parse', `no schedule entry for team ${opts.myTeamId} in matchup period ${mp}`);
   const games = scoreboardAvailable(opts.nfl, summary.season, week, opts.now ?? Date.now()) ? gamesByTeamId(opts.nfl) : null;
   const ctx = { week, matchupWeeks, summary, games };
+  if (!entry) {
+    // Missing in the regular season means the data is wrong. In the playoffs it
+    // means my team has no game this round (eliminated without a consolation
+    // game), or ESPN has not created the next round's matchups yet.
+    if (mp <= summary.regularSeasonMatchupPeriods) {
+      throw new AdapterError('parse', `no schedule entry for team ${opts.myTeamId} in matchup period ${mp}`);
+    }
+    return noMatchup(summary, opts, { week, mp, matchupWeeks, ctx });
+  }
   const iAmHome = String(entry.home?.teamId) === opts.myTeamId;
   const meRaw = iAmHome ? entry.home : entry.away;
   const oppRaw = iAmHome ? entry.away : entry.home;
@@ -343,6 +351,32 @@ export function parseEspnMatchup(
     ...(opponent && me.projected !== undefined && opponent.projected !== undefined
       ? { projectedMargin: round2(me.projected - opponent.projected) }
       : {}),
+  };
+}
+
+/** A playoff period with no schedule entry for my team: an empty card, never an error. */
+function noMatchup(
+  summary: EspnLeagueSummary,
+  opts: { myTeamId: string; nfl: NflState },
+  p: { week: number; mp: number; matchupWeeks: number[]; ctx: Parameters<typeof parseSide>[1] },
+): Matchup {
+  // ESPN fills in a round once the previous one is scored, so a round that
+  // starts after the current NFL week may simply not exist yet.
+  const pending = opts.nfl.season === summary.season && Math.min(...p.matchupWeeks) > opts.nfl.week;
+  const me = parseSide({ teamId: opts.myTeamId }, p.ctx);
+  return {
+    scoringPeriodId: p.week,
+    matchupPeriodId: p.mp,
+    matchupWeeks: p.matchupWeeks,
+    isPlayoff: true,
+    roundLabel: pending ? 'Bracket not set' : 'No playoff game',
+    noMatchup: pending ? 'pending' : 'none',
+    me: { ...me, points: 0, pointsThisWeek: 0 },
+    opponent: null,
+    status: pending ? 'pre' : 'final',
+    margin: 0,
+    leagueName: summary.leagueName,
+    scoringLabel: summary.scoringLabel,
   };
 }
 

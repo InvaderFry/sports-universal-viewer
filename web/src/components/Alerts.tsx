@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { changes, alertLabels, reliable } from '../alerts';
 import { useStoredState } from '../hooks';
 import type { LeagueCard } from '../types';
+import { PushPanel } from './PushPanel';
 
 function useSelection(key: string, initial: string) {
   const [raw, save] = useStoredState<string>(key, initial);
@@ -30,6 +31,7 @@ export function Alerts({ cards, week }: { cards: LeagueCard[]; week: number }) {
   const [mode, setMode] = useStoredState<'off' | 'app' | 'device'>('alert-mode', 'off');
   const [notice, setNotice] = useState('');
   const [items, setItems] = useState<{ id: string; text: string }[]>([]);
+  const [pushOn, setPushOn] = useState(false);
   const prior = useRef(new Map<string, LeagueCard>());
   const supported = typeof Notification !== 'undefined';
   const device = mode === 'device' && supported && Notification.permission === 'granted';
@@ -65,14 +67,14 @@ export function Alerts({ cards, week }: { cards: LeagueCard[]; week: number }) {
   return (
     <section className="alerts" aria-label="Game-day alerts">
       <details>
-        <summary>Game-day alerts · {mode === 'off' ? 'Off' : device ? 'Device and app' : 'In app'}</summary>
+        <summary>Game-day alerts · {mode === 'off' ? (pushOn ? 'Closed app' : 'Off') : device ? 'Device and app' : 'In app'}{mode !== 'off' && pushOn ? ' + closed app' : ''}</summary>
         <p>Alerts compare live refreshes while this page is open. Updates pause in the background. Device alerts can show league names and scores on your lock screen.</p>
         <label><input type="checkbox" checked={mode !== 'off'} onChange={e => {
           setMode(e.target.checked ? 'app' : 'off');
           setItems([]);
           setNotice('');
         }} /> Enable alerts</label>
-        {mode !== 'off' && <>
+        {(mode !== 'off' || pushOn) && <>
           <div className="alert-options">
             <fieldset><legend>Events</legend>
               {Object.entries(alertLabels).map(([id, name]) => (
@@ -85,11 +87,12 @@ export function Alerts({ cards, week }: { cards: LeagueCard[]; week: number }) {
               ))}
             </fieldset>
           </div>
-          {supported && <button className="btn" onClick={() => device ? setMode('app') : void enableDevice()}>
+          {mode !== 'off' && supported && <button className="btn" onClick={() => device ? setMode('app') : void enableDevice()}>
             {device ? 'Use in-app alerts only' : 'Enable device notifications'}
           </button>}
           {notice && <p role="status">{notice}</p>}
         </>}
+        <PushPanel leagues={cards.map(c => c.leagueId).filter(id => !muted.selected.has(id))} events={[...kinds.selected]} close={close} onActive={setPushOn} />
       </details>
       <div aria-live="polite">
         {items.length > 0 && <div className="alert-list">

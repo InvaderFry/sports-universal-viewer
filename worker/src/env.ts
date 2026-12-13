@@ -1,10 +1,19 @@
-import type { LeagueDO, NflDO } from './durableObjects';
+import type { LeagueDO, NflDO, PushDO } from './durableObjects';
 
 export interface Env {
   ENV?: string; // 'dev' only via .dev.vars
   BACKGROUND_SCORES?: string;
   LEAGUE: DurableObjectNamespace<LeagueDO>;
   NFL: DurableObjectNamespace<NflDO>;
+  /** Owner-scoped Web Push subscriptions (only used when WEB_PUSH is "true"). */
+  PUSH?: DurableObjectNamespace<PushDO>;
+  /** "true" enables closed-app notifications. Off by default. */
+  WEB_PUSH?: string;
+  /** VAPID key pair (base64url) and contact, from `pnpm --filter worker vapid:keys`. Secrets. */
+  VAPID_PUBLIC_KEY?: string;
+  VAPID_PRIVATE_KEY?: string;
+  /** mailto: or https: contact sent to push services. */
+  VAPID_SUBJECT?: string;
   // secrets
   ACCESS_TEAM?: string;
   ACCESS_AUD?: string;
