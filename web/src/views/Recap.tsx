@@ -1,3 +1,4 @@
+import { Report } from './Report';
 import { MarginHistory } from '../components/MarginHistory';
 import { swingSize, type MarginChange, type MatchupRecap } from '../../../worker/src/recap';
 import type { LeagueCard } from '../types';
@@ -42,6 +43,7 @@ export function Recap({ cards, recaps, week, currentWeek }: {
   return (
     <>
       <h1 className="view-title">Game-day recap</h1>
+      {currentWeek && <Report cards={cards} recaps={recaps} week={currentWeek} />}
       <p className="muted">Lead changes and swings are recorded when the live dashboard refreshes.</p>
       {matchups.length === 0 && <p className="muted">No matchup recaps available for this week.</p>}
       <div className="grid">

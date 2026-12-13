@@ -1,3 +1,4 @@
+import { Season } from './views/Season';
 import { Alerts } from './components/Alerts';
 import { useEffect, useMemo, useState } from 'react';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
@@ -14,7 +15,7 @@ import { Recap } from './views/Recap';
 // `?simulate=<leagueId>:<error|never|auth|hang>` forces failure states (Phase 1 exit test 4).
 const SIMULATE = new URLSearchParams(window.location.search).get('simulate') ?? undefined;
 
-type View = 'overview' | 'detail' | 'rooting' | 'plays' | 'to-win' | 'recap';
+type View = 'season' | 'overview' | 'detail' | 'rooting' | 'plays' | 'to-win' | 'recap';
 
 const THEME_UI: Record<ThemeChoice, { icon: string; label: string }> = {
   auto: { icon: '◐', label: 'Auto' },
@@ -75,7 +76,7 @@ export function App() {
   const detailIdx = detailId ? ordered.findIndex((c) => c.leagueId === detailId) : -1;
   const open = (id: string) => (window.location.hash = `#/m/${encodeURIComponent(id)}`);
   const back = () => (window.location.hash = '');
-  const view: View = hash === '#/rooting' ? 'rooting' : hash === '#/plays' ? 'plays'
+  const view: View = hash === '#/season' ? 'season' : hash === '#/rooting' ? 'rooting' : hash === '#/plays' ? 'plays'
     : hash === '#/to-win' ? 'to-win' : hash === '#/recap' ? 'recap' : detailIdx >= 0 ? 'detail' : 'overview';
   const pastWeek = week !== undefined;
   const alertWeek = q.data?.nflWeek || currentWeek;
@@ -153,6 +154,7 @@ export function App() {
           {tab('rooting', '#/rooting', 'Rooting')}
           {tab('to-win', '#/to-win', 'To Win')}
           {tab('recap', '#/recap', 'Recap')}
+          {tab('season', '#/season', 'Season')}
           {view === 'overview' && <div className="tabs-end hide-sm">{sortControl}</div>}
         </nav>
       )}
@@ -202,6 +204,11 @@ export function App() {
               <div key={i} className="card skeleton" />
             ))}
           </div>
+        ) : view === 'season' && shownWeek ? (
+          <Season cards={cards} week={shownWeek} simulate={SIMULATE} close={5} open={w => {
+            setWeek(w === currentWeek ? undefined : w);
+            window.location.hash = '#/recap';
+          }} />
         ) : view === 'rooting' ? (
           <RootingView cards={cards} week={week} currentWeek={shownWeek ?? undefined} />
         ) : view === 'plays' ? (

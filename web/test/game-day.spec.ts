@@ -497,3 +497,29 @@ test('blocked simulation workers leave live scores available', async ({ page }) 
   await expect(page.getByText('51.80', { exact: true })).toBeVisible();
   await expect(page.locator('.win-chance')).toHaveCount(0);
 });
+
+test('season loads weeks on demand, counts a playoff once and links to reports and saved plays', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 820 });
+  const weeks: number[] = [];
+  await page.route('**/api/dashboard*', route => {
+    const week = Number(new URL(route.request().url()).searchParams.get('week')) || 3;
+    weeks.push(week);
+    const m: Matchup = { ...live, scoringPeriodId: week, matchupWeeks: week === 1 ? [1] : [2, 3],
+      status: week === 2 ? 'live' : 'final', scoringPeriodComplete: week === 2 ? true : undefined,
+      margin: week === 1 ? -6 : 4, me: { ...live.me, pointsThisWeek: week * 10 } };
+    const event: FeedEvent = { id: 'a', at: now.toISOString(), sinceMs: 30000, provider: 'espn', leagueId: '1',
+      leagueName: 'Home League', scoringPeriodId: week, playerId: '2', name: 'Archived player', position: 'QB',
+      nflTeam: 'CIN', side: 'me', slot: 'QB', delta: 7, points: 7, marginAfter: 3 };
+    return route.fulfill({ json: { ...dashboard(week, [card(m)]), feed: [event] } });
+  });
+  await page.goto('/');
+  await page.getByRole('link', { name: 'Season' }).click();
+  await expect(page.locator('.insights article').first()).toContainText('60.00 /');
+  expect(weeks).toEqual([3, 2, 1]);
+  await expect(page.locator('.insights article').first()).toContainText('1–1–0');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+  await page.getByRole('button', { name: 'W2', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Week 2 report card' })).toBeVisible();
+  await page.getByRole('link', { name: 'Plays' }).click();
+  await expect(page.getByText('Archived player')).toBeVisible();
+});

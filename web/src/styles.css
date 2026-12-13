@@ -380,3 +380,15 @@ select, .btn {
 .exposure details { border-top: 1px solid var(--line); }
 .exposure p { margin: 0 0 10px; overflow-wrap: anywhere; }
 .exposure span { display: block; color: var(--muted); margin: 3px 0 0 16px; font-variant-numeric: tabular-nums; }
+
+.tabs { flex-wrap: wrap; }
+.insights { margin-bottom: 20px; }
+.insights h3 { margin: 0 0 8px; }
+.insights .game-day-card { line-height: 1.6; }
+.insights select { max-width: 75%; }
+.metric { display: flex; gap: 6px; justify-content: space-between; flex-wrap: wrap; font-variant-numeric: tabular-nums; }
+.history-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr)); align-items: start; gap: 14px; margin-top: 14px; }
+.week-result { display: grid; grid-template-columns: 56px minmax(0, 1fr); gap: 12px; padding: 10px 0; border-top: 1px solid var(--line); align-items: center; }
+.week-result button { min-height: 44px; }
+.trend { background: var(--accent); height: 5px; border-radius: 4px; }
+.trend.against { background: var(--muted); margin: 3px 0 7px; }
