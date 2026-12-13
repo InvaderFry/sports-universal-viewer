@@ -42,8 +42,14 @@ describe('Game-day views', () => {
       card(tied, { leagueId: '2' }), card(down), card(matchup(10, 12, 'final')), card(matchup(10, 11)),
     ], 12);
     expect(scenarios.map((s) => s.card.leagueId)).toEqual(['1', '2']);
-    expect(scenarios[0]).toMatchObject({ swing: 7.5, pointsToLead: 3.26 });
-    expect(scenarios[1]).toMatchObject({ pointsToLead: 0.01, incompleteProjection: true });
+    expect(scenarios[0]).toMatchObject({ swing: 7.5, pointsToLead: 3.26, myEstimate: 7.5, theirEstimate: 0, target: 3.26 });
+    expect(scenarios[1]).toMatchObject({ pointsToLead: 0.01, incompleteProjection: true, myEstimate: undefined, theirEstimate: 0 });
+  });
+
+  it('accounts for opponent production when calculating a lead target', () => {
+    const game = matchup(-3.25);
+    game.opponent!.starters = [player];
+    expect(winScenarios([card(game)])[0]).toMatchObject({ theirEstimate: 7.5, target: 10.76 });
   });
 
   it('marks same-week stale impacts and excludes a previous week from Rooting', () => {
