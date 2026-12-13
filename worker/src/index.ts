@@ -133,6 +133,8 @@ app.get('/api/dashboard', async (c) => {
     replayStatus(upstreamFor(c.env)),
   ]);
   const now = Date.now();
+  // A replay must never masquerade as a live dashboard and trigger alerts.
+  if (upstreamFor(c.env).replayUrl && !playback) return c.json({ error: 'Replay clock unavailable' }, 503);
   const history = playback?.history;
   if (playback) delete playback.history;
   const nflWeek = dashboardWeek(results, week);
@@ -150,6 +152,9 @@ app.get('/api/dashboard', async (c) => {
     ...(!week && history ? history : {}),
     ...(playback ? { replay: playback } : {}),
   };
+  if (week && c.req.query('scoresOnly') === '1') {
+    return c.json({ ...body, feed: [], recaps: {} });
+  }
   return c.json(body);
 });
 

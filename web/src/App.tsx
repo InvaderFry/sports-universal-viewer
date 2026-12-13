@@ -63,6 +63,7 @@ export function App() {
   }, [week, q.isPlaceholderData, q.data?.nflWeek]);
 
   const cards = useMemo(() => q.data?.leagues.map((card) => q.isError ? { ...card, stale: true } : card) ?? [], [q.data?.leagues, q.isError]);
+  const playTime = q.data?.replay ? Date.parse(q.data.replay.virtualTime) : now;
   const feed = q.data?.feed ?? [];
   const plays = useMemo(() => groupFeed(feed), [feed]);
   const [pinList, setPinList] = useStoredState<string>('pinned-leagues', '');
@@ -216,7 +217,7 @@ export function App() {
         ) : view === 'rooting' ? (
           <RootingView cards={cards} week={week} currentWeek={shownWeek ?? undefined} />
         ) : view === 'plays' ? (
-          <PlaysView feed={feed} now={q.data?.replay ? Date.parse(q.data.replay.virtualTime) : now} pastWeek={pastWeek} currentWeek={shownWeek ?? undefined} />
+          <PlaysView feed={feed} now={playTime} pastWeek={pastWeek} currentWeek={shownWeek ?? undefined} />
         ) : view === 'to-win' ? (
           <ToWin cards={cards} week={week} currentWeek={shownWeek ?? undefined} />
         ) : view === 'recap' ? (
@@ -234,7 +235,7 @@ export function App() {
             onNext={detailIdx < ordered.length - 1 ? () => open(ordered[detailIdx + 1].leagueId) : undefined}
           />
         ) : (
-          <Overview cards={ordered} now={now} pinned={pinned} onOpen={open} plays={pastWeek ? [] : plays} week={shownWeek ?? undefined} />
+          <Overview cards={ordered} playTime={playTime} now={now} pinned={pinned} onOpen={open} plays={pastWeek ? [] : plays} week={shownWeek ?? undefined} />
         )}
       </main>
     </div>

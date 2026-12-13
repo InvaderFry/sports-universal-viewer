@@ -24,6 +24,7 @@ export class LoginRequired extends Error {
  */
 export async function fetchDashboard(opts: { simulate?: string; week?: number; signal?: AbortSignal; scoresOnly?: boolean; previous?: boolean } = {}): Promise<DashboardData> {
   const q = new URLSearchParams();
+  if (opts.scoresOnly) q.set('scoresOnly', '1');
   if (opts.previous) q.set('season', 'previous');
   if (opts.simulate) q.set('simulate', opts.simulate);
   if (opts.week) q.set('week', String(opts.week));

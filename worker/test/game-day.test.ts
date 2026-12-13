@@ -104,6 +104,7 @@ describe('Game-day views', () => {
     };
     const get = async (query: string) => (await app.request(`http://localhost/api/dashboard${query}`, {}, env)).json();
     expect(await get('')).toMatchObject({ nflWeek: 12, feed: [{ scoringPeriodId: 12 }, { scoringPeriodId: 11 }] });
+    expect(await get('?week=12&scoresOnly=1')).toMatchObject({ feed: [], recaps: {} });
     expect(await get('?week=12')).toMatchObject({ nflWeek: 12, feed: [{ scoringPeriodId: 12 }] });
   });
 });
