@@ -48,12 +48,25 @@ export function gameWhen(g: NonNullable<PlayerSlot['game']>): string {
   return `${d.toLocaleDateString([], { weekday: 'short' })} ${d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`;
 }
 
+/** True when a starter on either side is in an NFL game being played right now. */
+export const playingNow = (m: Matchup) =>
+  [...m.me.starters, ...(m.opponent?.starters ?? [])].some((s) => s.player && s.game?.state === 'in');
+
+/**
+ * A `live` matchup is one that has started and isn't final. It reads "Live"
+ * only while a starter's game is on, and "In progress" between games.
+ */
 export function statusLabel(m: Matchup): string {
   if (m.noMatchup === 'pending') return 'Not set';
   if (m.noMatchup) return 'Done';
   if (m.scoringPeriodComplete) return 'Between weeks';
+  if (m.status === 'live' && !playingNow(m)) return 'In progress';
   return { final: 'Final', live: 'Live', pre: 'Upcoming', unknown: 'Status unknown' }[m.status];
 }
+
+/** CSS modifier for the status label; only a game being played gets the green dot. */
+export const statusClass = (m: Matchup) =>
+  m.status === 'live' && !playingNow(m) ? 'status-between' : `status-${m.status}`;
 
 /** Explains a playoff week without a matchup for my team. */
 export function noMatchupText(m: Matchup): string | undefined {

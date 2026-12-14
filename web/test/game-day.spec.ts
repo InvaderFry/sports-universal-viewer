@@ -819,3 +819,21 @@ test('season shows its own empty state after an initial dashboard failure', asyn
   await expect(page.getByRole('heading', { name: 'Season', exact: true })).toBeVisible();
   await expect(page.locator('.dashboard')).toHaveCount(0);
 });
+
+test('labels a started matchup Live only while a starter is playing', async ({ page }) => {
+  const between = (t: Matchup['me']) => ({
+    ...t,
+    starters: t.starters.map((s) => s.game?.state === 'in' ? { ...s, game: { ...s.game, state: 'pre' as const } } : s),
+  });
+  const waiting: Matchup = { ...live, status: 'live', me: between(live.me), opponent: live.opponent && between(live.opponent) };
+  let matchup = waiting;
+  await page.route('**/api/dashboard', (route) => route.fulfill({ json: dashboard(12, [card(matchup)]) }));
+  await page.goto('/');
+  const status = page.locator('.status');
+  await expect(status).toHaveText('In progress');
+  await expect(status).not.toHaveClass(/status-live/);
+  matchup = live;
+  await page.getByRole('button', { name: 'Refresh now' }).click();
+  await expect(status).toHaveText('Live');
+  await expect(status).toHaveClass(/status-live/);
+});

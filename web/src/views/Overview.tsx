@@ -4,7 +4,7 @@ import { GameToWatch } from './GameToWatch';
 import { WinChance } from '../components/WinChance';
 import { WeekSummary } from './WeekSummary';
 import type { LeagueCard } from '../types';
-import { ago, errorText, inSeconds, marginText, noMatchupText, projText, pts, signClass, statusLabel } from '../format';
+import { ago, errorText, inSeconds, marginText, noMatchupText, projText, pts, signClass, statusClass, statusLabel } from '../format';
 import { useScoreFlash } from '../hooks';
 import { Delta } from '../components/Delta';
 import { lastPlayFor, type FeedPlay } from '../../../worker/src/feed';
@@ -32,7 +32,7 @@ export function MatchupCard({ card, pinned, now, playTime = now, onOpen, week, p
         {m?.roundLabel && <span className="chip chip-accent">{m.roundLabel}</span>}
         {m && week && m.scoringPeriodId !== week ? <span className="chip fresh-warn">Week {m.scoringPeriodId} scores</span> : null}
         {m?.nflStatusStale && <span className="chip fresh-warn">NFL status delayed</span>}
-        {m && <span className={`status status-${m.status}`}>{statusLabel(m)}</span>}
+        {m && <span className={`status ${statusClass(m)}`}>{statusLabel(m)}</span>}
       </div>
 
       {m?.noMatchup ? (
